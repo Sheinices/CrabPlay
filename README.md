@@ -292,10 +292,13 @@ unzip -o ../CrabServer/dist/CrabServer-android.zip 'LICENSE*' NOTICE THIRD_PARTY
 <details>
 <summary>Выпуск через GitHub Actions</summary>
 
-1. Увеличьте `versionCode` и задайте новый `versionName` в [app/build.gradle](app/build.gradle).
-2. Отправьте коммит и тег `vX.Y.Z`, где `X.Y.Z` совпадает с `versionName`.
-   [CrabPlay release](.github/workflows/release.yml) запустит тесты, соберёт
-   и подпишет APK, затем опубликует его вместе с `updates.json` и `SHA256SUMS`.
+1. Отправьте коммит в GitHub. Создайте на нём релиз с новым тегом вида
+   `vX.Y.Z` или отправьте сам тег. Второе и третье числа могут быть от 0 до 999.
+2. [CrabPlay release](.github/workflows/release.yml) возьмёт версию из тега,
+   рассчитает `versionCode`, запустит тесты и проверит версию внутри APK.
+   Например, тег `v1.1.5` даёт версию `1.1.5` с кодом `7`, а `v1.1.6` получит код `8`.
+   Значения в [app/build.gradle](app/build.gradle) нужны для локальной сборки.
+   Подписанный APK, `updates.json` и `SHA256SUMS` появятся в релизе автоматически.
 3. Для повторной сборки существующего тега откройте
    [Actions → CrabPlay release](https://github.com/Sheinices/CrabPlay/actions/workflows/release.yml),
    выберите **Run workflow**, ветку `main` и укажите тег.

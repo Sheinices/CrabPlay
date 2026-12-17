@@ -25,24 +25,53 @@ jobs:
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       number: ${{ steps.version.outputs.number }}
+      code: ${{ steps.version.outputs.code }}
       commit: ${{ steps.version.outputs.commit }}
+      published: ${{ steps.version.outputs.published }}
     steps:
       - name: Validate release tag and resolve its commit
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
         run: |
           set -euo pipefail
-          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          if [[ ! "$TAG" =~ ^v([1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]; then
+            echo "::error::Use vX.Y.Z with minor and patch in 0..999"
+            exit 1
+          fi
+          # Reserve three digits per component and keep v1.1.4 at its published versionCode 6.
+          major=${BASH_REMATCH[1]}
+          minor=${BASH_REMATCH[2]}
+          patch=${BASH_REMATCH[3]}
+          code=$(( (major - 1) * 1000000 + (minor - 1) * 1000 + patch + 2 ))
+          if (( code < 6 || code > 2100000000 )); then
+            echo "::error::Release tag is outside the supported Android version range"
+            exit 1
+          fi
           commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
           [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "number=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+          # Creating a release with a new tag can queue both push and release events.
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+            assets=$(gh release view "$TAG" --json assets \
+              --jq '.assets[] | select(.state == "uploaded") | .name' || true)
+            if grep -Fxq "CrabPlay-${TAG#v}-universal.apk" <<< "$assets" &&
+               grep -Fxq "updates.json" <<< "$assets" &&
+               grep -Fxq "SHA256SUMS" <<< "$assets"; then
+              echo "Release $TAG is already complete"
+              echo "published=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
 
   build:
     needs: version
+    if: needs.version.outputs.published != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -58,9 +87,30 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
       - name: Test release tooling and build the universal client
+        env:
+          CLIENT_VERSION: ${{ needs.version.outputs.number }}
+          CLIENT_CODE: ${{ needs.version.outputs.code }}
         run: |
           python3 -B -m unittest discover -s tests
-          ./gradlew --no-daemon --max-workers=3 :app:testDebugUnitTest :app:assembleRelease
+          # Apply the tag to BuildConfig and the manifest, including for previously created tags.
+          cat > "$RUNNER_TEMP/client-version.gradle" <<'GRADLE'
+          allprojects { project ->
+              if (project.path == ':app') {
+                  project.plugins.withId('com.android.application') {
+                      project.androidComponents.finalizeDsl { dsl ->
+                          dsl.defaultConfig.versionName = System.getenv('CLIENT_VERSION')
+                          dsl.defaultConfig.versionCode = System.getenv('CLIENT_CODE').toInteger()
+                      }
+                  }
+              }
+          }
+          GRADLE
+          ./gradlew --no-daemon --max-workers=3 --init-script "$RUNNER_TEMP/client-version.gradle" \
+            :app:testDebugUnitTest :app:assembleRelease
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='org.crabplay' versionCode='$CLIENT_CODE' versionName='$CLIENT_VERSION'" \
+            "$RUNNER_TEMP/badging.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-client

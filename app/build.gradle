@@ -13,8 +13,9 @@ android {
         applicationId 'org.crabplay'
         minSdk 24
         targetSdk 36
-        versionCode 6
-        versionName '1.1.4'
+        // Local builds use these defaults. GitHub Actions applies the release tag to :app.
+        versionCode 7
+        versionName '1.1.5'
     }
 
     // ffprobe is packaged by :probe. Keep the launcher independent of native modules.
