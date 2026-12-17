@@ -90,7 +90,6 @@ import java.io.IOException
 
 private val BufferCanvas = Color(0xFF141619)
 private val BufferScrimBase = Color(0xFF0C0E11)
-private val BufferAccent = Color(0xFFFF7336)
 
 @Composable
 internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, finish: (Boolean) -> Unit) {
@@ -421,7 +420,7 @@ private fun BufferProgressView(
                     )
                     Text(
                         text = stringResource(R.string.preload_tip_label),
-                        color = BufferAccent,
+                        color = Accent,
                         fontSize = if (wide) 16.sp else 14.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -495,7 +494,7 @@ private fun ProgressRevealTitle(
         Text(
             text = title,
             style = style,
-            color = BufferAccent,
+            color = Accent,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.drawWithContent {
@@ -528,7 +527,7 @@ private fun BufferStatsStrip(
             StatColumn(
                 label = stringResource(R.string.preparing_stream),
                 value = percent,
-                valueColor = BufferAccent,
+                valueColor = Accent,
                 wide = true,
             )
             StatVerticalDivider(dividerColor)
@@ -562,7 +561,7 @@ private fun BufferStatsStrip(
                 StatColumn(
                     label = stringResource(R.string.preparing_stream),
                     value = percent,
-                    valueColor = BufferAccent,
+                    valueColor = Accent,
                     wide = false,
                     modifier = Modifier.weight(1f),
                 )
@@ -787,10 +786,10 @@ private fun BufferEpisodePicker(
                         Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .background(BufferAccent.copy(alpha = 0.18f)),
+                            .background(Accent.copy(alpha = 0.18f)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Default.PlayArrow, null, tint = BufferAccent, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Default.PlayArrow, null, tint = Accent, modifier = Modifier.size(20.dp))
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(

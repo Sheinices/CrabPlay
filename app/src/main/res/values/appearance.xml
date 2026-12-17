@@ -5,7 +5,7 @@
     <string name="appearance_light">Светлая тема</string>
     <string name="appearance_system">Как в системе</string>
     <string name="appearance_covers">Показывать обложки</string>
-    <string name="appearance_focus_color">Цвет фокуса</string>
+    <string name="appearance_focus_color">Цвет акцента</string>
     <string name="focus_color_cyan">Голубой</string>
     <string name="focus_color_mint">Изумрудный</string>
     <string name="focus_color_violet">Фиолетовый</string>

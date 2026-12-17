@@ -30,12 +30,14 @@ class VersionTagTest {
     }
 
     @Test
-    fun resolvesFocusColorPresetsWithCyanDefaultAndPreservedCoral() {
-        assertEquals(FocusAccent.Cyan, FocusAccent.fromId("unknown"))
+    fun resolvesFocusColorPresetsWithWhiteDefaultAndPreservedCoral() {
+        assertEquals(FocusAccent.White, FocusAccent.fromId("unknown"))
         assertEquals(FocusAccent.Coral, FocusAccent.fromId("coral"))
+        assertEquals(FocusAccent.Cyan, FocusAccent.fromId("cyan"))
         assertEquals(FocusAccent.Mint, FocusAccent.fromId("mint"))
         assertEquals(FocusAccent.Violet, FocusAccent.fromId("violet"))
-        assertEquals(FocusAccent.White, FocusAccent.fromId("white"))
+        val darkPrimaries = FocusAccent.entries.map { it.palette(dark = true).primary }.toSet()
+        assertEquals(FocusAccent.entries.size, darkPrimaries.size)
     }
 
     @OptIn(ExperimentalFoundationApi::class)

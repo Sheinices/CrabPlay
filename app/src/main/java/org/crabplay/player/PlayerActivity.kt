@@ -32,6 +32,8 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.compose.ui.graphics.toArgb
+import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -43,6 +45,7 @@ import okhttp3.OkHttpClient
 import org.crabplay.R
 import org.crabplay.api.CrabApi
 import org.crabplay.diagnostics.PlaybackMeter
+import org.crabplay.ui.FocusAccent
 import java.util.concurrent.TimeUnit
 
 @OptIn(UnstableApi::class)
@@ -102,6 +105,14 @@ class PlayerActivity : Activity(), Player.Listener {
 
         val header = findViewById<View>(R.id.player_header)
         playerView = findViewById(R.id.player_view)
+        val accentId = getSharedPreferences("preferences", MODE_PRIVATE)
+            .getString("focusColor", FocusAccent.White.id)
+            .orEmpty()
+        val accentArgb = FocusAccent.fromId(accentId).palette(dark = true).primary.toArgb()
+        playerView.findViewById<DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.apply {
+            setPlayedColor(accentArgb)
+            setScrubberColor(accentArgb)
+        }
         playerView.setControllerVisibilityListener(
             PlayerView.ControllerVisibilityListener { visibility ->
                 header.visibility = visibility

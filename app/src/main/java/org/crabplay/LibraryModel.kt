@@ -111,7 +111,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         private set
     var theme by mutableStateOf(prefs.getString("theme", "dark") ?: "dark")
         private set
-    var focusColor by mutableStateOf(prefs.getString("focusColor", FocusAccent.Cyan.id) ?: FocusAccent.Cyan.id)
+    var focusColor by mutableStateOf(prefs.getString("focusColor", FocusAccent.White.id) ?: FocusAccent.White.id)
         private set
     var showCovers by mutableStateOf(prefs.getBoolean("covers", true))
         private set

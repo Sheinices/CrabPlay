@@ -156,9 +156,11 @@ fun FocusRequester.tryFocus(): Boolean =
 
 @Immutable
 data class FocusPalette(
+    val primary: Color,
+    val onPrimary: Color,
+    val primaryContainer: Color,
+    val onPrimaryContainer: Color,
     val ring: Color,
-    val highlight: Color,
-    val glow: Color,
     val surfaceFill: Color,
     val primaryFill: Color,
     val primaryGap: Color,
@@ -167,127 +169,147 @@ data class FocusPalette(
 )
 
 enum class FocusAccent(val id: String, @get:StringRes val labelRes: Int) {
+    White("white", R.string.focus_color_white),
     Cyan("cyan", R.string.focus_color_cyan),
     Mint("mint", R.string.focus_color_mint),
     Violet("violet", R.string.focus_color_violet),
-    White("white", R.string.focus_color_white),
     Coral("coral", R.string.focus_color_coral);
 
     fun palette(dark: Boolean): FocusPalette = if (dark) darkPalette() else lightPalette()
 
     private fun darkPalette(): FocusPalette = when (this) {
-        Cyan -> FocusPalette(
-            ring = Color(0xFF38D6FF),
-            highlight = Color(0xFFC7F5FF),
-            glow = Color(0xFF38D6FF),
-            surfaceFill = Color(0xFF1A3142),
-            primaryFill = Color(0xFFFF8045),
+        White -> FocusPalette(
+            primary = Color(0xFFF2F5FA),
+            onPrimary = Color(0xFF0E131B),
+            primaryContainer = Color(0xFF263142),
+            onPrimaryContainer = Color(0xFFF2F5FA),
+            ring = Color(0xFFFFFFFF),
+            surfaceFill = Color(0xFF253042),
+            primaryFill = Color(0xFFFFFFFF),
             primaryGap = Color(0xFF0D1016),
-            selectedFill = Color(0xFF47291D),
+            selectedFill = Color(0xFF334157),
+            dangerFill = Color(0xFF542323),
+        )
+        Cyan -> FocusPalette(
+            primary = Color(0xFF38D6FF),
+            onPrimary = Color(0xFF031D26),
+            primaryContainer = Color(0xFF123344),
+            onPrimaryContainer = Color(0xFF9BEBFF),
+            ring = Color(0xFF38D6FF),
+            surfaceFill = Color(0xFF172E3D),
+            primaryFill = Color(0xFF5CE0FF),
+            primaryGap = Color(0xFF0D1016),
+            selectedFill = Color(0xFF1B445A),
             dangerFill = Color(0xFF542323),
         )
         Mint -> FocusPalette(
+            primary = Color(0xFF3EE8A5),
+            onPrimary = Color(0xFF042117),
+            primaryContainer = Color(0xFF13362B),
+            onPrimaryContainer = Color(0xFF9AF5CE),
             ring = Color(0xFF3EE8A5),
-            highlight = Color(0xFFC8FFE8),
-            glow = Color(0xFF3EE8A5),
-            surfaceFill = Color(0xFF17332C),
-            primaryFill = Color(0xFFFF8045),
+            surfaceFill = Color(0xFF163029),
+            primaryFill = Color(0xFF5FF0B6),
             primaryGap = Color(0xFF0D1016),
-            selectedFill = Color(0xFF47291D),
+            selectedFill = Color(0xFF1A4738),
             dangerFill = Color(0xFF542323),
         )
         Violet -> FocusPalette(
+            primary = Color(0xFFB388FF),
+            onPrimary = Color(0xFF1B0A38),
+            primaryContainer = Color(0xFF2D1F4D),
+            onPrimaryContainer = Color(0xFFDEC9FF),
             ring = Color(0xFFB388FF),
-            highlight = Color(0xFFE9DBFF),
-            glow = Color(0xFFA87BFF),
-            surfaceFill = Color(0xFF282240),
-            primaryFill = Color(0xFFFF8045),
+            surfaceFill = Color(0xFF26203E),
+            primaryFill = Color(0xFFC4A3FF),
             primaryGap = Color(0xFF0D1016),
-            selectedFill = Color(0xFF47291D),
-            dangerFill = Color(0xFF542323),
-        )
-        White -> FocusPalette(
-            ring = Color(0xFFF2F6FC),
-            highlight = Color(0xFFFFFFFF),
-            glow = Color(0xFFD6E2F5),
-            surfaceFill = Color(0xFF2A3547),
-            primaryFill = Color(0xFFFF8045),
-            primaryGap = Color(0xFF0D1016),
-            selectedFill = Color(0xFF4A2B1E),
+            selectedFill = Color(0xFF3B2A63),
             dangerFill = Color(0xFF542323),
         )
         Coral -> FocusPalette(
-            ring = Color(0xFFFF8A54),
-            highlight = Color(0xFFFFD8C4),
-            glow = Color(0xFFFF7336),
-            surfaceFill = Color(0xFF352522),
-            primaryFill = Color(0xFFFF8045),
+            primary = Color(0xFFFF7336),
+            onPrimary = Color(0xFF1D0B04),
+            primaryContainer = Color(0xFF392017),
+            onPrimaryContainer = Color(0xFFFFA982),
+            ring = Color(0xFFFF7336),
+            surfaceFill = Color(0xFF33231F),
+            primaryFill = Color(0xFFFF8752),
             primaryGap = Color(0xFF0D1016),
-            selectedFill = Color(0xFF4F2B1D),
+            selectedFill = Color(0xFF4C2A1E),
             dangerFill = Color(0xFF542323),
         )
     }
 
     private fun lightPalette(): FocusPalette = when (this) {
-        Cyan -> FocusPalette(
-            ring = Color(0xFF0277BD),
-            highlight = Color(0xFF4FC3F7),
-            glow = Color(0xFF0288D1),
-            surfaceFill = Color(0xFFDFF0FA),
-            primaryFill = Color(0xFFB53B05),
+        White -> FocusPalette(
+            primary = Color(0xFF182230),
+            onPrimary = Color(0xFFFAFBFD),
+            primaryContainer = Color(0xFFDCE4F0),
+            onPrimaryContainer = Color(0xFF151C28),
+            ring = Color(0xFF151C28),
+            surfaceFill = Color(0xFFE2E8F2),
+            primaryFill = Color(0xFF263448),
             primaryGap = Color(0xFFFAFBFD),
-            selectedFill = Color(0xFFFFD6C2),
+            selectedFill = Color(0xFFCBD6E6),
+            dangerFill = Color(0xFFFBCBCA),
+        )
+        Cyan -> FocusPalette(
+            primary = Color(0xFF0277BD),
+            onPrimary = Color(0xFFFAFBFD),
+            primaryContainer = Color(0xFFD6EEFA),
+            onPrimaryContainer = Color(0xFF014670),
+            ring = Color(0xFF0277BD),
+            surfaceFill = Color(0xFFDFF0FA),
+            primaryFill = Color(0xFF0164A0),
+            primaryGap = Color(0xFFFAFBFD),
+            selectedFill = Color(0xFFBFE3F7),
             dangerFill = Color(0xFFFBCBCA),
         )
         Mint -> FocusPalette(
+            primary = Color(0xFF0B7A56),
+            onPrimary = Color(0xFFFAFBFD),
+            primaryContainer = Color(0xFFD3F3E6),
+            onPrimaryContainer = Color(0xFF054A33),
             ring = Color(0xFF0B7A56),
-            highlight = Color(0xFF4FD99F),
-            glow = Color(0xFF0E9468),
             surfaceFill = Color(0xFFD8F3E8),
-            primaryFill = Color(0xFFB53B05),
+            primaryFill = Color(0xFF086546),
             primaryGap = Color(0xFFFAFBFD),
-            selectedFill = Color(0xFFFFD6C2),
+            selectedFill = Color(0xFFB8EAD7),
             dangerFill = Color(0xFFFBCBCA),
         )
         Violet -> FocusPalette(
+            primary = Color(0xFF6A35D9),
+            onPrimary = Color(0xFFFAFBFD),
+            primaryContainer = Color(0xFFE9DFFC),
+            onPrimaryContainer = Color(0xFF3D168A),
             ring = Color(0xFF6A35D9),
-            highlight = Color(0xFFB388FF),
-            glow = Color(0xFF7C4DFF),
             surfaceFill = Color(0xFFECE4FC),
-            primaryFill = Color(0xFFB53B05),
+            primaryFill = Color(0xFF5827BE),
             primaryGap = Color(0xFFFAFBFD),
-            selectedFill = Color(0xFFFFD6C2),
-            dangerFill = Color(0xFFFBCBCA),
-        )
-        White -> FocusPalette(
-            ring = Color(0xFF1A2433),
-            highlight = Color(0xFF52627A),
-            glow = Color(0xFF334155),
-            surfaceFill = Color(0xFFE2E8F2),
-            primaryFill = Color(0xFFB53B05),
-            primaryGap = Color(0xFFFAFBFD),
-            selectedFill = Color(0xFFFFD6C2),
+            selectedFill = Color(0xFFD9C7FA),
             dangerFill = Color(0xFFFBCBCA),
         )
         Coral -> FocusPalette(
-            ring = Color(0xFFD64606),
-            highlight = Color(0xFFFF9A6B),
-            glow = Color(0xFFE65100),
+            primary = Color(0xFFC84308),
+            onPrimary = Color(0xFFFAFBFD),
+            primaryContainer = Color(0xFFFFE5D8),
+            onPrimaryContainer = Color(0xFF7D2600),
+            ring = Color(0xFFC84308),
             surfaceFill = Color(0xFFFCE8DE),
-            primaryFill = Color(0xFFB53B05),
+            primaryFill = Color(0xFFAF3805),
             primaryGap = Color(0xFFFAFBFD),
-            selectedFill = Color(0xFFFFD3BD),
+            selectedFill = Color(0xFFFFD4BE),
             dangerFill = Color(0xFFFBCBCA),
         )
     }
 
     companion object {
-        fun fromId(id: String): FocusAccent = entries.find { it.id == id } ?: Cyan
+        fun fromId(id: String): FocusAccent = entries.find { it.id == id } ?: White
     }
 }
 
 val LocalDarkTheme = staticCompositionLocalOf { true }
-val LocalFocusPalette = staticCompositionLocalOf { FocusAccent.Cyan.palette(dark = true) }
+val LocalFocusPalette = staticCompositionLocalOf { FocusAccent.White.palette(dark = true) }
 
 enum class FocusRole { Surface, Primary, Selected, Danger }
 
@@ -461,7 +483,7 @@ fun PlayTheme(
     wide: Boolean,
     theme: String,
     isTv: Boolean = false,
-    focusColor: String = FocusAccent.Cyan.id,
+    focusColor: String = FocusAccent.White.id,
     content: @Composable () -> Unit,
 ) {
     val dark = when (theme) {
@@ -470,8 +492,15 @@ fun PlayTheme(
         else -> true
     }
     val activity = LocalActivity.current as? ComponentActivity
-    val colors = if (dark) darkColors else lightColors
     val focusPalette = remember(focusColor, dark) { FocusAccent.fromId(focusColor).palette(dark) }
+    val colors = remember(focusPalette, dark) {
+        (if (dark) darkColors else lightColors).copy(
+            primary = focusPalette.primary,
+            onPrimary = focusPalette.onPrimary,
+            primaryContainer = focusPalette.primaryContainer,
+            onPrimaryContainer = focusPalette.onPrimaryContainer,
+        )
+    }
     val typography = remember(isTv) { appTypography(isTv) }
     LaunchedEffect(activity, dark) {
         val transparent = Color.Transparent.toArgb()
@@ -569,8 +598,8 @@ private fun DrawScope.drawInsetOutline(
 }
 
 /**
- * Draws a luminous bevel rim with a soft interior halo strictly inside the element bounds
- * so parent clipping (SurfaceGroup, Form scroll, LazyColumn, SegmentedRow) never slices edges.
+ * Draws a crisp, solid focus outline strictly inside the element bounds so parent clipping
+ * (SurfaceGroup, Form scroll, LazyColumn, SegmentedRow) never slices off its edges.
  */
 fun Modifier.drawFocusRing(
     focused: Boolean,
@@ -580,26 +609,16 @@ fun Modifier.drawFocusRing(
 ): Modifier = composed {
     val colors = MaterialTheme.colorScheme
     val palette = LocalFocusPalette.current
-    val dark = LocalDarkTheme.current
     val isTv = LocalIsTv.current
-    val rimWidth = if (isTv) 2.5.dp else 2.dp
-    val cutoutWidth = 1.5.dp
+    val rimWidth = if (isTv) 3.dp else 2.dp
+    val cutoutWidth = 2.dp
     val ringColor = when (role) {
         FocusRole.Danger -> colors.error
         else -> palette.ring
     }
-    val highlightColor = when (role) {
-        FocusRole.Danger -> colors.onErrorContainer
-        else -> palette.highlight
-    }
-    val glowColor = when (role) {
-        FocusRole.Danger -> colors.error
-        else -> palette.glow
-    }
-    val needsCutout = role == FocusRole.Primary || role == FocusRole.Selected
     val progress by animateFloatAsState(
         targetValue = if (focused) 1f else 0f,
-        animationSpec = tween(150, easing = FastOutSlowInEasing),
+        animationSpec = tween(140, easing = FastOutSlowInEasing),
         label = "focusRing",
     )
     this.drawWithContent {
@@ -615,10 +634,8 @@ fun Modifier.drawFocusRing(
         }
         if (progress > 0.01f) {
             val rimPx = rimWidth.toPx()
-            val glowAlphaWide = (if (dark) 0.14f else 0.10f) * progress
-            val glowAlphaNear = (if (dark) 0.24f else 0.16f) * progress
-            if (needsCutout) {
-                // Clean contrast gap separating vibrant buttons from the luminous focus rim.
+            if (role == FocusRole.Primary) {
+                // Solid contrast gap so a solid focus ring remains distinct around filled primary buttons.
                 val gapPx = cutoutWidth.toPx()
                 drawInsetOutline(
                     shape = shape,
@@ -626,37 +643,12 @@ fun Modifier.drawFocusRing(
                     strokeWidth = gapPx,
                     color = palette.primaryGap.copy(alpha = progress),
                 )
-            } else {
-                // Feathered interior ambient glow strictly inside the shape contour.
-                val wideGlowPx = 5.5.dp.toPx()
-                val nearGlowPx = 3.dp.toPx()
-                drawInsetOutline(
-                    shape = shape,
-                    inset = rimPx + wideGlowPx / 2f,
-                    strokeWidth = wideGlowPx,
-                    color = glowColor.copy(alpha = glowAlphaWide),
-                )
-                drawInsetOutline(
-                    shape = shape,
-                    inset = rimPx + nearGlowPx / 2f,
-                    strokeWidth = nearGlowPx,
-                    color = glowColor.copy(alpha = glowAlphaNear),
-                )
             }
-            val rimBrush = Brush.linearGradient(
-                colorStops = arrayOf(
-                    0.0f to highlightColor.copy(alpha = progress),
-                    0.35f to ringColor.copy(alpha = progress),
-                    1.0f to ringColor.copy(alpha = 0.85f * progress),
-                ),
-                start = Offset.Zero,
-                end = Offset(size.width, size.height),
-            )
             drawInsetOutline(
                 shape = shape,
                 inset = rimPx / 2f,
                 strokeWidth = rimPx,
-                brush = rimBrush,
+                color = ringColor.copy(alpha = progress),
             )
         }
     }

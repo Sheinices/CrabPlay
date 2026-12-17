@@ -5,7 +5,7 @@
     <string name="appearance_light">Light theme</string>
     <string name="appearance_system">Use system theme</string>
     <string name="appearance_covers">Show covers</string>
-    <string name="appearance_focus_color">Focus color</string>
+    <string name="appearance_focus_color">Accent color</string>
     <string name="focus_color_cyan">Cyan</string>
     <string name="focus_color_mint">Emerald</string>
     <string name="focus_color_violet">Violet</string>
