@@ -8,5 +8,7 @@ captures/
 .DS_Store
 *.jks
 *.keystore
+*.p12
+store.pass
 *.apk
 dist/

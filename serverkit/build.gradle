@@ -37,8 +37,8 @@ android {
         applicationId 'org.crabplay.serverkit'
         minSdk 24
         targetSdk 36
-        versionCode 1
-        versionName '0.2.1'
+        versionCode providers.gradleProperty('serverVersionCode').getOrElse('1').toInteger()
+        versionName providers.gradleProperty('serverVersion').getOrElse('0.2.1')
     }
 
     sourceSets {

@@ -1,0 +1,49 @@
+name: Sign Android packages
+description: Check the package set, sign with the release certificate and generate updates.json
+inputs:
+  component:
+    description: client or modules
+    required: true
+  version:
+    description: Release version without v
+    required: true
+  keystore:
+    description: Base64-encoded PKCS12 keystore
+    required: true
+  password:
+    description: PKCS12 password
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: '17'
+    - name: Check Android build tools
+      shell: bash
+      run: |
+        if [[ ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]]; then
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+        fi
+    - name: Sign verified inputs
+      shell: bash
+      env:
+        SIGNING_KEY: ${{ inputs.keystore }}
+        SIGNING_PASSWORD: ${{ inputs.password }}
+        COMPONENT: ${{ inputs.component }}
+        VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        umask 077
+        key_dir=$(mktemp -d "$RUNNER_TEMP/crabplay-sign.XXXXXXXX")
+        trap 'rm -rf "$key_dir"' EXIT
+        test -n "$SIGNING_KEY" && test -n "$SIGNING_PASSWORD" || exit 1
+        printf '%s' "$SIGNING_KEY" | base64 --decode > "$key_dir/release.p12"
+        printf '%s' "$SIGNING_PASSWORD" > "$key_dir/password"
+        unset SIGNING_KEY SIGNING_PASSWORD
+        python3 -B "$GITHUB_ACTION_PATH/../../../scripts/sign_release.py" \
+          --component "$COMPONENT" --version "$VERSION" \
+          --input unsigned --output signed \
+          --keystore "$key_dir/release.p12" --password-file "$key_dir/password"
