@@ -1,8 +1,10 @@
 package org.crabplay.ui
 
+import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,93 +15,106 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import org.crabplay.LibraryModel
 import org.crabplay.Page
 import org.crabplay.R
 import org.crabplay.api.Torrent
+import org.crabplay.player.PlaybackHistory
+import org.crabplay.player.PlaybackProgress
+import org.crabplay.player.episodeLabel
+import org.crabplay.player.mediaFiles
+import org.crabplay.player.nextTarget
+import org.crabplay.player.resumePosition
+import java.io.IOException
 
 @Composable
 fun ColumnScope.Library(
     model: LibraryModel,
     list: LazyListState,
-    grid: LazyGridState,
     searching: Boolean,
     closeSearch: () -> Unit,
     pickFile: () -> Unit,
     isTv: Boolean,
+    twoPane: Boolean = false,
 ) {
     val items = model.torrents
     val error = model.connectionError
     val add = { model.navigate(Page.Add) }
-    val wide = LocalWide.current
+    val player = LocalPlayer.current
+    val context = LocalContext.current
 
     if (error != 0 && !model.connecting) {
-        SurfaceGroup(
-            modifier = Modifier.padding(vertical = 8.dp),
-            padding = 16.dp,
-            spacing = 14.dp,
-        ) {
-            InlineBanner(text = stringResource(error), error = error != R.string.server_removed)
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                val retry = when (error) {
-                    R.string.server_removed -> R.string.install_server
-                    R.string.stopped -> R.string.start_server
-                    else -> R.string.retry
-                }
-                Action(stringResource(retry), model::reconnect, Modifier.weight(1f), primary = true)
-                Action(stringResource(R.string.server), { model.navigate(Page.Server) }, Modifier.weight(1f))
-            }
-        }
+        ConnectionProblem(model, error)
         if (items.isEmpty()) return
+    } else if (!twoPane) {
+        ServerStrip(model, Modifier.padding(bottom = 10.dp))
     }
     if (model.api == null) return
     if (items.isEmpty()) {
@@ -127,7 +142,6 @@ fun ColumnScope.Library(
             }
         }
     }
-
     val sorted = remember(items, query, category, model.alphabetical) {
         val filtered = items.filter {
             it.displayTitle.contains(query.trim(), ignoreCase = true) &&
@@ -139,50 +153,31 @@ fun ColumnScope.Library(
             filtered.sortedByDescending { it.timestamp }
         }
     }
+    val history = remember(items, player.revision) { PlaybackHistory.all(context) }
 
-    if (searching) {
-        val focus = remember { FocusRequester() }
-        OutlinedTextField(
+    // Typing with a remote is slow, so TV keeps the field behind the search button.
+    if (!isTv || searching || query.isNotEmpty()) {
+        SearchField(
             value = query,
             onValueChange = { model.query = it },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 8.dp)
-                .focusRequester(focus),
-            singleLine = true,
-            shape = Corners,
-            placeholder = { Text(stringResource(R.string.search_label)) },
-            leadingIcon = { Icon(Icons.Default.Search, null) },
-            trailingIcon = {
-                Tool(stringResource(R.string.close), {
-                    model.query = ""
-                    closeSearch()
-                }, Icons.Default.Close)
+            onClear = {
+                model.query = ""
+                closeSearch()
             },
+            focusOnStart = isTv && searching,
+            modifier = Modifier.padding(bottom = 6.dp),
         )
-        LaunchedEffect(Unit) { focus.requestFocus() }
     }
-
     if (availableCategories.size > 1 || category != null) {
-        LazyRow(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            items(availableCategories, key = { it ?: "__all__" }) { cat ->
-                val count = if (cat == null) items.size else (counts[cat] ?: 0)
-                val selected = category == cat
-                CategoryChip(
-                    label = categoryLabel(cat),
-                    count = count,
-                    selected = selected,
-                    onClick = { model.category = cat },
-                )
-            }
-        }
+        CategoryTabs(
+            categories = availableCategories,
+            counts = counts,
+            total = items.size,
+            selected = category,
+            onSelect = { model.category = it },
+        )
     }
 
-    val start = remember { FocusRequester() }
     if (sorted.isEmpty()) {
         Column(
             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -195,201 +190,593 @@ fun ColumnScope.Library(
                 closeSearch()
             }, primary = true)
         }
-    } else if (wide) {
-        val target = remember(grid, sorted.size) { grid.firstVisibleItemIndex.coerceAtMost(sorted.lastIndex) }
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = if (isTv) 350.dp else 320.dp),
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            state = grid,
-            contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            itemsIndexed(sorted, key = { _, it -> it.hash }) { index, item ->
-                val focus = if (index == target) Modifier.focusRequester(start) else Modifier
-                TorrentCard(
-                    item = item,
-                    showCover = model.showCovers,
-                    wide = true,
-                    modifier = focus,
-                    onClick = { model.select(item) },
-                )
-                if (index == target && isTv && !searching) {
-                    LaunchedEffect(Unit) { start.requestFocus() }
-                }
-            }
-        }
-    } else {
-        val target = remember(list, sorted.size) { list.firstVisibleItemIndex.coerceAtMost(sorted.lastIndex) }
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            state = list,
-            contentPadding = PaddingValues(top = 2.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            itemsIndexed(sorted, key = { _, it -> it.hash }) { index, item ->
-                val focus = if (index == target) Modifier.focusRequester(start) else Modifier
-                TorrentCard(
-                    item = item,
-                    showCover = model.showCovers,
-                    wide = false,
-                    modifier = focus,
-                    onClick = { model.select(item) },
-                )
-                if (index == target && isTv && !searching) {
-                    LaunchedEffect(Unit) { start.requestFocus() }
-                }
-            }
-        }
+        return
     }
-}
 
-@Composable
-private fun CategoryChip(
-    label: String,
-    count: Int,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val fill = if (selected) colors.primaryContainer else CardSurface
-    val border = if (selected) {
-        BorderStroke(1.dp, colors.primary.copy(alpha = 0.65f))
-    } else {
-        BorderStroke(1.dp, Hairline.copy(alpha = 0.8f))
+    val start = remember { FocusRequester() }
+    val returnFocus = remember { FocusRequester() }
+    var expanded by rememberSaveable { mutableStateOf<String?>(null) }
+    var lastSelected by remember { mutableStateOf<String?>(null) }
+    val selectedHash = model.selected?.hash
+    LaunchedEffect(selectedHash) {
+        if (selectedHash != null) {
+            lastSelected = selectedHash
+        } else if (twoPane && lastSelected != null) {
+            // Back from the detail pane returns focus to the row it was opened from.
+            delay(32)
+            runCatching { returnFocus.requestFocus() }
+        }
     }
-    Row(
-        modifier = Modifier
-            .semantics { this.selected = selected }
-            .pressable(fill = fill, shape = PillShape, border = border, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    val target = remember(list, sorted.size) { list.firstVisibleItemIndex.coerceAtMost(sorted.lastIndex) }
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth().weight(1f),
+        state = list,
+        contentPadding = PaddingValues(top = 4.dp, bottom = if (isTv) 32.dp else 20.dp),
     ) {
-        Text(
-            text = label,
-            color = if (selected) colors.onPrimaryContainer else Ink,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-        )
-        Text(
-            text = count.toString(),
-            color = if (selected) colors.primary else Soft,
-            style = MaterialTheme.typography.labelMedium.merge(TabularStyle),
-            maxLines = 1,
-        )
+        itemsIndexed(sorted, key = { _, it -> it.hash }) { index, item ->
+            val focus = when {
+                item.hash == lastSelected -> Modifier.focusRequester(returnFocus)
+                index == target -> Modifier.focusRequester(start)
+                else -> Modifier
+            }
+            val torrentHistory = history[item.hash.lowercase()].orEmpty()
+            val isExpanded = !twoPane && expanded == item.hash
+            TorrentRow(
+                item = item,
+                history = torrentHistory,
+                showCover = model.showCovers,
+                selected = twoPane && item.hash == selectedHash,
+                expanded = isExpanded,
+                showPlay = !twoPane,
+                preparing = player.preparing == item.hash,
+                modifier = focus,
+                onClick = {
+                    if (twoPane) {
+                        model.select(item)
+                    } else {
+                        expanded = if (isExpanded) null else item.hash
+                    }
+                },
+                onPlay = { player.playNext(item) },
+            )
+            if (isExpanded) {
+                ExpandedFiles(model, item, torrentHistory)
+            }
+            if (index < sorted.lastIndex && !twoPane) {
+                HorizontalDivider(thickness = 1.dp, color = Hairline.copy(alpha = 0.6f))
+            }
+            if (index == target && isTv && !searching && lastSelected == null) {
+                LaunchedEffect(Unit) { runCatching { start.requestFocus() } }
+            }
+        }
     }
 }
 
 @Composable
-private fun TorrentCard(
-    item: Torrent,
-    showCover: Boolean,
-    wide: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val statusText: String
-    val statusColor: Color
-    val statusBg: Color
-    val statusDot: Color?
-    when {
-        item.stat == 1 -> {
-            statusText = stringResource(R.string.metadata)
-            statusColor = colors.onPrimaryContainer
-            statusBg = colors.primaryContainer
-            statusDot = colors.primary
-        }
-        item.stat == 4 -> {
-            statusText = stringResource(R.string.failed_metadata)
-            statusColor = colors.onErrorContainer
-            statusBg = colors.errorContainer
-            statusDot = colors.error
-        }
-        item.stat == 5 -> {
-            statusText = stringResource(R.string.inactive)
-            statusColor = Soft
-            statusBg = Control
-            statusDot = null
-        }
-        item.downloadSpeed > 0 -> {
-            statusText = "↓ " + speed(item.downloadSpeed)
-            statusColor = OnOnlineContainer
-            statusBg = OnlineContainer
-            statusDot = Online
-        }
-        else -> {
-            statusText = stringResource(R.string.active)
-            statusColor = OnOnlineContainer
-            statusBg = OnlineContainer
-            statusDot = Online
+private fun ConnectionProblem(model: LibraryModel, error: Int) {
+    SurfaceGroup(
+        modifier = Modifier.padding(bottom = 10.dp),
+        padding = 14.dp,
+        spacing = 12.dp,
+    ) {
+        InlineBanner(text = stringResource(error), error = error != R.string.server_removed)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            val retry = when (error) {
+                R.string.server_removed -> R.string.install_server
+                R.string.stopped -> R.string.start_server
+                else -> R.string.retry
+            }
+            Action(stringResource(retry), model::reconnect, Modifier.weight(1f), primary = true, compact = true)
+            Action(stringResource(R.string.server), { model.navigate(Page.Server) }, Modifier.weight(1f), compact = true)
         }
     }
+}
 
-    val meta = buildList {
-        if (item.size > 0) add(formatSize(item.size))
-        if (item.category.isNotBlank()) add(categoryLabel(item.category))
-        if (item.files.isNotEmpty()) add(stringResource(R.string.files_count, item.files.size))
-    }.joinToString("  ·  ")
-
+/** One tappable line that says whether the server works and how fast it downloads. */
+@Composable
+fun ServerStrip(model: LibraryModel, modifier: Modifier = Modifier) {
+    val ready = model.api != null && model.connectionError == 0
+    val (fill, ink, dot) = when {
+        model.connecting -> Triple(Control, Soft, Soft)
+        ready -> Triple(OnlineContainer, OnOnlineContainer, Online)
+        else -> Triple(DangerContainer, OnDangerContainer, Danger)
+    }
+    val host = model.api?.baseUrl?.substringAfter("://")
+    val label = when {
+        model.connecting -> stringResource(R.string.starting)
+        !ready -> stringResource(R.string.stopped)
+        model.remote.isEmpty() -> stringResource(R.string.server_strip_local)
+        else -> stringResource(R.string.server_strip_remote, host.orEmpty())
+    }
+    val totalSpeed = model.torrents.sumOf { it.downloadSpeed }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .pressable(
-                fill = CardSurface,
-                shape = CardCorners,
-                border = BorderStroke(1.dp, Hairline.copy(alpha = 0.75f)),
-                scaleOnFocus = wide,
-                onClick = onClick,
-            )
-            .padding(if (wide) 14.dp else 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+            .heightIn(min = 40.dp)
+            .pressable(fill = fill, shape = RoundedCornerShape(12.dp), onClick = { model.navigate(Page.Server) })
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (showCover) {
-            Cover(
-                item = item,
-                width = if (wide) 72.dp else 56.dp,
-                height = if (wide) 104.dp else 80.dp,
-            )
-        }
-        Column(
+        Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+        Text(
+            text = label,
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+            color = ink,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (ready && totalSpeed > 0) {
             Text(
-                text = item.displayTitle,
-                style = MaterialTheme.typography.titleMedium,
-                color = Ink,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                text = "↓ " + speed(totalSpeed),
+                color = ink,
+                style = MaterialTheme.typography.labelLarge.merge(TabularStyle),
+                maxLines = 1,
             )
-            if (meta.isNotEmpty()) {
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.bodyMedium.merge(TabularStyle),
-                    color = Soft,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            StatusPill(
-                text = statusText,
-                color = statusColor,
-                containerColor = statusBg,
-                dotColor = statusDot,
-            )
-        }
-        if (!wide) {
+        } else {
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
-                tint = Soft.copy(alpha = 0.7f),
-                modifier = Modifier.size(20.dp),
+                tint = ink.copy(alpha = 0.7f),
+                modifier = Modifier.size(18.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun SearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onClear: () -> Unit,
+    focusOnStart: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val focusManager = LocalFocusManager.current
+    val focus = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier
+            .fillMaxWidth()
+            .focusRequester(focus)
+            .onFocusChanged { focused = it.isFocused },
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = Ink),
+        cursorBrush = SolidColor(colors.primary),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+        decorationBox = { field ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = if (LocalIsTv.current) 50.dp else 46.dp)
+                    .clip(shape)
+                    .background(Control)
+                    .border(
+                        width = if (focused) 2.dp else 1.dp,
+                        color = if (focused) colors.primary else Color.Transparent,
+                        shape = shape,
+                    )
+                    .padding(start = 14.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(Icons.Default.Search, null, Modifier.size(20.dp), tint = Soft)
+                Box(Modifier.weight(1f)) {
+                    if (value.isEmpty()) {
+                        Text(
+                            stringResource(R.string.search_label),
+                            color = Soft,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                        )
+                    }
+                    field()
+                }
+                if (value.isNotEmpty()) {
+                    Tool(stringResource(R.string.close), onClear, Icons.Default.Close, tint = Soft)
+                } else {
+                    Spacer(Modifier.height(44.dp))
+                }
+            }
+        },
+    )
+    if (focusOnStart) {
+        LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    }
+}
+
+@Composable
+private fun CategoryTabs(
+    categories: List<String?>,
+    counts: Map<String, Int>,
+    total: Int,
+    selected: String?,
+    onSelect: (String?) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+        HorizontalDivider(
+            modifier = Modifier.align(Alignment.BottomStart),
+            thickness = 1.dp,
+            color = Hairline.copy(alpha = 0.8f),
+        )
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            items(categories, key = { it ?: "__all__" }) { cat ->
+                val isSelected = selected == cat
+                val count = if (cat == null) total else (counts[cat] ?: 0)
+                Column(
+                    modifier = Modifier
+                        .semantics { this.selected = isSelected }
+                        .pressable(shape = RoundedCornerShape(10.dp), onClick = { onSelect(cat) })
+                        .padding(horizontal = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(top = 10.dp, bottom = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            text = if (cat == null) stringResource(R.string.all_short) else categoryLabel(cat),
+                            color = if (isSelected) Ink else Soft,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = count.toString(),
+                            color = if (isSelected) colors.primary else Soft.copy(alpha = 0.8f),
+                            style = MaterialTheme.typography.labelMedium.merge(TabularStyle),
+                            maxLines = 1,
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .height(3.dp)
+                            .width(28.dp)
+                            .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                            .background(if (isSelected) colors.primary else Color.Transparent),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Last unfinished position of a torrent on this device. */
+internal fun latestUnfinished(history: Map<Int, PlaybackProgress>): PlaybackProgress? =
+    history.values.maxByOrNull { it.updatedAt }?.takeIf { !it.completed && it.positionMs > 0 }
+
+@Composable
+private fun TorrentRow(
+    item: Torrent,
+    history: Map<Int, PlaybackProgress>,
+    showCover: Boolean,
+    selected: Boolean,
+    expanded: Boolean,
+    showPlay: Boolean,
+    preparing: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    onPlay: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val wide = LocalWide.current
+    val resume = latestUnfinished(history)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = modifier
+                .weight(1f)
+                .semantics { this.selected = selected }
+                .pressable(
+                    fill = if (selected) colors.primaryContainer else Color.Transparent,
+                    shape = RoundedCornerShape(12.dp),
+                    onClick = onClick,
+                )
+                .padding(horizontal = if (wide) 10.dp else 4.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (showCover) {
+                Cover(
+                    item = item,
+                    width = if (wide) 44.dp else 40.dp,
+                    height = if (wide) 64.dp else 58.dp,
+                    corner = 7.dp,
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = item.displayTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (selected) colors.onPrimaryContainer else Ink,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                StatusLine(item)
+                if (resume != null) {
+                    ResumeLine(resume)
+                }
+            }
+        }
+        if (showPlay) {
+            PlayButton(
+                filled = resume != null,
+                preparing = preparing,
+                enabled = item.stat != 4,
+                label = stringResource(if (resume != null) R.string.resume_short else R.string.watch),
+                onClick = onPlay,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatusLine(item: Torrent) {
+    val colors = MaterialTheme.colorScheme
+    val (status, color) = when {
+        item.stat == 1 -> stringResource(R.string.metadata) to colors.primary
+        item.stat == 4 -> stringResource(R.string.failed_metadata) to colors.error
+        item.stat == 5 -> stringResource(R.string.inactive) to Soft
+        item.downloadSpeed > 0 -> ("↓ " + speed(item.downloadSpeed)) to Online
+        else -> stringResource(R.string.active) to Online
+    }
+    val extra = buildList {
+        if (item.size > 0) add(formatSize(item.size))
+        if (item.category.isNotBlank()) add(categoryLabel(item.category))
+    }
+    Text(
+        text = buildAnnotatedString {
+            withStyle(SpanStyle(color = color, fontWeight = FontWeight.Medium)) { append(status) }
+            for (part in extra) {
+                append("  ·  ")
+                append(part)
+            }
+        },
+        style = MaterialTheme.typography.bodyMedium.merge(TabularStyle),
+        color = Soft,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+private fun ResumeLine(progress: PlaybackProgress) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        LinearProgressIndicator(
+            progress = { progress.fraction },
+            modifier = Modifier.width(56.dp).height(3.dp).clip(PillShape),
+            color = colors.primary,
+            trackColor = Control,
+            strokeCap = StrokeCap.Round,
+            gapSize = 0.dp,
+            drawStopIndicator = {},
+        )
+        val time = stringResource(R.string.resume_from, DateUtils.formatElapsedTime(progress.positionMs / 1000))
+        val episode = episodeLabel(progress.name)
+        Text(
+            text = if (episode != null) "$episode · $time" else time,
+            color = colors.primary,
+            style = MaterialTheme.typography.labelMedium.merge(TabularStyle),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+fun PlayButton(
+    filled: Boolean,
+    preparing: Boolean,
+    enabled: Boolean,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+) {
+    val colors = MaterialTheme.colorScheme
+    val fill = if (filled) colors.primary else Control
+    val ink = if (filled) colors.onPrimary else Ink
+    Box(
+        modifier = modifier
+            .size(size)
+            .semantics { contentDescription = label }
+            .pressable(
+                fill = fill,
+                enabled = enabled,
+                shape = CircleShape,
+                border = if (filled) null else BorderStroke(1.dp, Hairline),
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (preparing) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(size * 0.45f),
+                color = ink,
+                strokeWidth = 2.dp,
+            )
+        } else {
+            Icon(Icons.Default.PlayArrow, null, Modifier.size(size * 0.5f), tint = ink)
+        }
+    }
+}
+
+/** Files of a torrent shown in place, starting around the next file to watch. */
+@Composable
+private fun ExpandedFiles(model: LibraryModel, item: Torrent, history: Map<Int, PlaybackProgress>) {
+    val client = model.api ?: return
+    val player = LocalPlayer.current
+    var loaded by remember(item.hash) { mutableStateOf(item.takeIf { it.files.isNotEmpty() }) }
+    var failed by remember(item.hash) { mutableStateOf(false) }
+    // The library summary has no file lists. Expanding a row opens the torrent like its page does.
+    LaunchedEffect(item.hash, client) {
+        while (loaded?.files.isNullOrEmpty() && !failed) {
+            try {
+                val next = client.get(item.hash)
+                loaded = next
+                if (next.files.isEmpty() && (next.stat == 4 || next.error != null)) failed = true
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: IOException) {
+                failed = true
+            }
+            if (loaded?.files.isNullOrEmpty() && !failed) delay(1_500)
+        }
+    }
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 2.dp, end = 2.dp, bottom = 10.dp)
+            .clip(shape)
+            .background(CardSurface)
+            .border(1.dp, Hairline.copy(alpha = 0.8f), shape)
+            .padding(6.dp),
+    ) {
+        val full = loaded
+        val media = remember(full) { full?.let { mediaFiles(it.files) }.orEmpty() }
+        when {
+            failed -> Caption(
+                stringResource(R.string.failed_metadata),
+                Modifier.padding(10.dp),
+                color = MaterialTheme.colorScheme.error,
+            )
+            full == null || full.files.isEmpty() -> Column(
+                Modifier.padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Caption(stringResource(R.string.loading_files))
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(PillShape),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = Control,
+                )
+            }
+            media.isEmpty() -> Caption(stringResource(R.string.no_media), Modifier.padding(10.dp))
+            else -> {
+                val target = remember(full, history) { nextTarget(full.files, history) }
+                val index = media.indexOf(target?.file).coerceAtLeast(0)
+                val first = (index - 1).coerceIn(0, (media.size - 4).coerceAtLeast(0))
+                for (file in media.subList(first, (first + 4).coerceAtMost(media.size))) {
+                    FileLine(
+                        name = file.name,
+                        size = formatSize(file.length),
+                        progress = history[file.id],
+                        current = file == target?.file,
+                        onClick = { player.play(item.hash, file, resumePosition(file, history, emptyMap())) },
+                    )
+                }
+            }
+        }
+        if (full != null && !failed) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .pressable(shape = RoundedCornerShape(10.dp), onClick = { model.select(full) })
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.all_files, full.files.size),
+                    color = Soft,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = Soft,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileLine(
+    name: String,
+    size: String,
+    progress: PlaybackProgress?,
+    current: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val watched = progress?.completed == true
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .pressable(shape = RoundedCornerShape(10.dp), onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(if (current) colors.primary else Control),
+            contentAlignment = Alignment.Center,
+        ) {
+            val tint = when {
+                current -> colors.onPrimary
+                watched -> Online
+                else -> Ink
+            }
+            Icon(
+                if (watched && !current) Icons.Default.Check else Icons.Default.PlayArrow,
+                contentDescription = if (watched) stringResource(R.string.watched) else null,
+                tint = tint,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Text(
+            text = name,
+            modifier = Modifier.weight(1f),
+            color = if (watched && !current) Soft else Ink,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val trailing = if (progress != null && !watched && progress.positionMs > 0) {
+            DateUtils.formatElapsedTime(progress.positionMs / 1000)
+        } else {
+            size
+        }
+        Text(
+            text = trailing,
+            color = if (current) colors.primary else Soft,
+            style = MaterialTheme.typography.labelMedium.merge(TabularStyle),
+            maxLines = 1,
+        )
     }
 }
 
@@ -452,7 +839,7 @@ private fun EmptyLibrary(add: () -> Unit, pickFile: () -> Unit, isTv: Boolean) {
             Caption(stringResource(R.string.tv_nav_hint))
         }
     }
-    if (isTv) LaunchedEffect(Unit) { focus.requestFocus() }
+    if (isTv) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
 @Composable
@@ -460,6 +847,7 @@ fun Cover(
     item: Torrent,
     width: Dp = 56.dp,
     height: Dp = 80.dp,
+    corner: Dp = 10.dp,
 ) {
     val fallbackTint = when (item.category) {
         "movie" -> Accent.copy(alpha = 0.8f)
@@ -469,7 +857,7 @@ fun Cover(
     Box(
         Modifier
             .size(width, height)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(corner))
             .background(Control),
         contentAlignment = Alignment.Center,
     ) {
@@ -478,7 +866,7 @@ fun Cover(
             "music" -> R.drawable.round_music_note_24
             else -> R.drawable.round_movie_24
         }
-        Icon(painterResource(icon), null, Modifier.size(26.dp), tint = fallbackTint)
+        Icon(painterResource(icon), null, Modifier.size(if (width < 50.dp) 20.dp else 26.dp), tint = fallbackTint)
         if (item.poster.startsWith("https://") || item.poster.startsWith("http://")) {
             AsyncImage(
                 model = item.poster,
@@ -489,6 +877,23 @@ fun Cover(
         }
     }
 }
+
+@Composable
+fun categoryLabel(value: String?): String = when (value) {
+    null -> stringResource(R.string.all)
+    "" -> stringResource(R.string.none)
+    "movie" -> stringResource(R.string.movie)
+    "tv" -> stringResource(R.string.tv)
+    "music" -> stringResource(R.string.music)
+    "other" -> stringResource(R.string.other)
+    else -> value
+}
+
+@Composable
+fun formatSize(bytes: Long): String = Formatter.formatShortFileSize(LocalContext.current, bytes)
+
+@Composable
+fun speed(bytes: Long) = stringResource(R.string.rate, formatSize(bytes))
 
 @Composable
 fun Categories(model: LibraryModel) {
@@ -528,19 +933,3 @@ fun Categories(model: LibraryModel) {
     }
 }
 
-@Composable
-fun categoryLabel(value: String?): String = when (value) {
-    null -> stringResource(R.string.all)
-    "" -> stringResource(R.string.none)
-    "movie" -> stringResource(R.string.movie)
-    "tv" -> stringResource(R.string.tv)
-    "music" -> stringResource(R.string.music)
-    "other" -> stringResource(R.string.other)
-    else -> value
-}
-
-@Composable
-fun formatSize(bytes: Long): String = Formatter.formatShortFileSize(LocalContext.current, bytes)
-
-@Composable
-fun speed(bytes: Long) = stringResource(R.string.rate, formatSize(bytes))

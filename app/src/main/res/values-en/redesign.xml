@@ -1,0 +1,22 @@
+<resources>
+    <string name="clip_found">Found in clipboard</string>
+    <string name="clip_in_library">This torrent is already in your library</string>
+    <string name="add_and_watch">Add and watch</string>
+    <string name="add_only">Add only</string>
+    <string name="open">Open</string>
+    <string name="or_divider">or</string>
+    <string name="server_strip_local">Server on this device</string>
+    <string name="server_strip_remote">Server %1$s</string>
+    <string name="watch">Play</string>
+    <string name="watch_file">Play %1$s</string>
+    <string name="resume_file">Resume %1$s</string>
+    <string name="resume_short">Resume</string>
+    <string name="waiting_files">Waiting for the file list…</string>
+    <string name="no_media">This torrent has no video or audio</string>
+    <string name="all_files">All files and actions (%1$d)</string>
+    <string name="select_torrent_title">Pick a torrent</string>
+    <string name="select_torrent_hint">Files and the Resume button will appear here.</string>
+    <string name="torrent_actions">Torrent actions</string>
+    <string name="loading_files">Loading files…</string>
+    <string name="all_short">All</string>
+</resources>

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -54,6 +55,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -66,7 +68,11 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.crabplay.DetectedLink
+import org.crabplay.ImportDraft
 import org.crabplay.LibraryModel
+import org.crabplay.detectLink
+import org.crabplay.guessCategory
 import org.crabplay.Page
 import org.crabplay.R
 import org.crabplay.api.CrabApi
@@ -111,6 +117,9 @@ fun ImportScreen(model: LibraryModel, pickFile: () -> Unit) {
             InlineBanner(text = stringResource(R.string.import_read_only), error = true)
         }
         if (!editing) {
+            if (ready && draft.uri == null && draft.link.isBlank()) {
+                ClipboardSuggestion(model)
+            }
             SurfaceGroup(padding = 16.dp, spacing = 12.dp) {
                 ImportSource(model, enabled, pickFile)
             }
@@ -161,19 +170,57 @@ fun ImportScreen(model: LibraryModel, pickFile: () -> Unit) {
             }
         }
 
-        Action(
-            label = stringResource(if (editing) R.string.save else R.string.add),
-            onClick = {
-                focus.clearFocus()
-                model.submit(model.draft)
-            },
-            modifier = Modifier.fillMaxWidth(),
-            primary = true,
-            enabled = ready && canSubmit,
-            leading = {
-                Icon(if (editing) Icons.Default.Check else Icons.Default.Add, null, Modifier.size(20.dp))
-            },
-        )
+        if (editing) {
+            Action(
+                label = stringResource(R.string.save),
+                onClick = {
+                    focus.clearFocus()
+                    model.submit(model.draft)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                primary = true,
+                enabled = ready && canSubmit,
+                leading = { Icon(Icons.Default.Check, null, Modifier.size(20.dp)) },
+            )
+        } else {
+            val wide = LocalWide.current
+            val watch: @Composable (Modifier) -> Unit = { modifier ->
+                Action(
+                    label = stringResource(R.string.add_and_watch),
+                    onClick = {
+                        focus.clearFocus()
+                        model.submit(model.draft, watch = true)
+                    },
+                    modifier = modifier,
+                    primary = true,
+                    enabled = ready && canSubmit,
+                    leading = { Icon(Icons.Default.PlayArrow, null, Modifier.size(20.dp)) },
+                )
+            }
+            val addOnly: @Composable (Modifier) -> Unit = { modifier ->
+                Action(
+                    label = stringResource(if (wide) R.string.add else R.string.add_only),
+                    onClick = {
+                        focus.clearFocus()
+                        model.submit(model.draft)
+                    },
+                    modifier = modifier,
+                    enabled = ready && canSubmit,
+                    leading = { Icon(Icons.Default.Add, null, Modifier.size(20.dp)) },
+                )
+            }
+            if (wide) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    watch(Modifier.weight(1.4f))
+                    addOnly(Modifier.weight(1f))
+                }
+            } else {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    watch(Modifier.fillMaxWidth())
+                    addOnly(Modifier.fillMaxWidth())
+                }
+            }
+        }
     }
 
     if (searching && api != null && ready && !editing && sources.isNotEmpty()) {
@@ -558,5 +605,108 @@ private fun SearchHit(item: SearchResult, onClick: () -> Unit) {
                 containerColor = if (item.seeds > 0) OnlineContainer else Control,
             )
         }
+    }
+}
+
+/** Offers the torrent link the user just copied, so adding it takes one tap. */
+@Composable
+private fun ClipboardSuggestion(model: LibraryModel) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val found by produceState<DetectedLink?>(null) {
+        value = try {
+            val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip
+            val item = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+            (item?.text ?: item?.uri)?.toString()?.let(::detectLink)
+        } catch (_: SecurityException) {
+            null
+        }
+    }
+    val link = found ?: return
+    val existing = link.hash?.let { hash -> model.torrents.firstOrNull { it.hash.equals(hash, ignoreCase = true) } }
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.primaryContainer)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Glyph(R.drawable.ic_outline_content_copy)
+            Text(
+                text = stringResource(if (existing != null) R.string.clip_in_library else R.string.clip_found),
+                color = colors.onPrimaryContainer,
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+        Text(
+            text = existing?.displayTitle ?: link.name ?: link.link,
+            modifier = Modifier.padding(top = 4.dp),
+            color = Ink,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (existing == null && link.name != null) {
+            Text(
+                text = link.link,
+                color = colors.onPrimaryContainer.copy(alpha = 0.8f),
+                style = MaterialTheme.typography.labelMedium.merge(TabularStyle),
+                maxLines = 1,
+                overflow = TextOverflow.MiddleEllipsis,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (existing != null) {
+                Action(
+                    label = stringResource(R.string.open),
+                    onClick = { model.select(existing) },
+                    modifier = Modifier.fillMaxWidth(),
+                    primary = true,
+                    compact = true,
+                )
+            } else {
+                val draft = ImportDraft(link = link.link, category = guessCategory(link.name))
+                Action(
+                    label = stringResource(R.string.add_and_watch),
+                    onClick = { model.submit(draft, watch = true) },
+                    modifier = Modifier.weight(1f),
+                    primary = true,
+                    compact = true,
+                    leading = { Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)) },
+                )
+                val addOnly = stringResource(R.string.add_only)
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .semantics { contentDescription = addOnly }
+                        .pressable(
+                            fill = colors.surfaceContainer,
+                            border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.45f)),
+                            onClick = { model.submit(draft) },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Default.Add, null, Modifier.size(22.dp), tint = colors.onPrimaryContainer)
+                }
+            }
+        }
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        androidx.compose.material3.HorizontalDivider(Modifier.weight(1f), color = Hairline)
+        Text(stringResource(R.string.or_divider), color = Soft, style = MaterialTheme.typography.labelMedium)
+        androidx.compose.material3.HorizontalDivider(Modifier.weight(1f), color = Hairline)
     }
 }

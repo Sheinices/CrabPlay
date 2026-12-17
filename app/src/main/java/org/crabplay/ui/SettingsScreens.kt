@@ -302,7 +302,7 @@ fun Preferences(
                     }
                 }
             }
-            if (!LocalWide.current && onExit != null) {
+            if (onExit != null) {
                 Action(
                     label = stringResource(R.string.exit),
                     onClick = onExit,

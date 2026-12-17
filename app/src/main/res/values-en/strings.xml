@@ -98,8 +98,6 @@
     <string name="notify">Show server notification</string>
     <string name="notify_hint">Stop the server without opening CrabPlay.</string>
     <string name="about">About</string>
-    <string name="nav_library_section">Library</string>
-    <string name="nav_system_section">System</string>
     <string name="files_count">Files: %1$d</string>
     <string name="download_speed">Download</string>
     <string name="upload_speed">Upload</string>

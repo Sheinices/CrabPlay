@@ -98,8 +98,6 @@
     <string name="notify">Показывать уведомление сервера</string>
     <string name="notify_hint">Уведомление позволяет остановить сервер, не открывая CrabPlay.</string>
     <string name="about">О приложении</string>
-    <string name="nav_library_section">Библиотека</string>
-    <string name="nav_system_section">Система</string>
     <string name="files_count">Файлов: %1$d</string>
     <string name="download_speed">Загрузка</string>
     <string name="upload_speed">Отдача</string>

@@ -68,6 +68,8 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         private set
     var selected by mutableStateOf<Torrent?>(null)
         private set
+    /** Hash of a just added torrent that should start playing once its files are known. */
+    var autoPlay by mutableStateOf<String?>(null)
     var settings by mutableStateOf<ServerSettings?>(null)
         private set
     var refreshId by mutableIntStateOf(0)
@@ -146,6 +148,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         settings = null
         torrents = emptyList()
         selected = null
+        autoPlay = null
         if (page == Page.Files || page == Page.Edit) {
             page = Page.Library
         }
@@ -510,7 +513,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun submit(value: ImportDraft) = perform {
+    fun submit(value: ImportDraft, watch: Boolean = false) = perform {
         val title = value.title.trim()
         val category = value.category.trim()
         val poster = value.poster.trim()
@@ -534,6 +537,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         torrents = listOf(result) + torrents.filterNot { it.hash == result.hash }
         draft = ImportDraft()
         select(result)
+        if (watch) autoPlay = result.hash
     }
 
     fun closeTorrent(item: Torrent, removeFromLibrary: Boolean) = perform {

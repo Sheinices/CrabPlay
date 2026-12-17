@@ -25,26 +25,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -73,7 +77,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -85,6 +88,7 @@ import org.crabplay.updates.ModuleInstaller
 import org.crabplay.updates.UpdatePrompt
 import org.crabplay.updates.UpdatesScreen
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CrabPlay(model: LibraryModel) {
     val context = LocalContext.current
@@ -110,13 +114,6 @@ fun CrabPlay(model: LibraryModel) {
             model.message = R.string.no_handler
         }
     }
-    LaunchedEffect(owner, client, page, hash, model.refreshId) {
-        if (client != null && page in listOf(Page.Library, Page.Files)) {
-            owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                model.observe(client, page, hash)
-            }
-        }
-    }
 
     val menuFocus = remember { FocusRequester() }
     var exit by remember { mutableStateOf(false) }
@@ -134,11 +131,31 @@ fun CrabPlay(model: LibraryModel) {
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = isTv || (maxWidth >= 800.dp && maxHeight >= 480.dp)
-        val compactSidebar = maxHeight < 620.dp
+        // Wide screens keep the list and the opened torrent side by side.
+        val twoPane = wide && page in listOf(Page.Library, Page.Files)
+        // On phones "Add" is a sheet over the library rather than a page of its own.
+        val addSheet = !wide && page == Page.Add
+        val base = if (addSheet) Page.Library else page
+
+        LaunchedEffect(owner, client, page, hash, model.refreshId) {
+            if (client != null && page in listOf(Page.Library, Page.Files)) {
+                owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    model.observe(client, page, hash)
+                }
+            }
+        }
+        LaunchedEffect(owner, client, twoPane, page, model.refreshId) {
+            if (client != null && twoPane && page == Page.Files) {
+                owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    model.observe(client, Page.Library, null)
+                }
+            }
+        }
+
         val back: () -> Unit = {
             when {
                 page == Page.Edit -> model.navigate(Page.Files)
-                !wide && returnToPrefs && page in listOf(Page.Updates, Page.Diagnostics) -> {
+                returnToPrefs && page in listOf(Page.Updates, Page.Diagnostics) -> {
                     returnToPrefs = false
                     model.navigate(Page.Preferences)
                 }
@@ -156,145 +173,236 @@ fun CrabPlay(model: LibraryModel) {
         BackHandler(page != Page.Library || hasFilters) { back() }
 
         PlayTheme(wide = wide, theme = model.theme, isTv = isTv) {
-            val listState = rememberLazyListState()
-            val gridState = rememberLazyGridState()
-            val isPhonePrimary = !wide && page in listOf(Page.Library, Page.Add, Page.Server, Page.Preferences)
+            val player = rememberPlayerController(model)
+            LaunchedEffect(model.autoPlay) {
+                val pending = model.autoPlay ?: return@LaunchedEffect
+                model.autoPlay = null
+                val item = model.selected?.takeIf { it.hash == pending }
+                    ?: model.torrents.firstOrNull { it.hash == pending }
+                if (item != null) player.playNext(item)
+            }
+            CompositionLocalProvider(LocalPlayer provides player) {
+                val listState = rememberLazyListState()
+                val isPhonePrimary = !wide && base in listOf(Page.Library, Page.Server, Page.Preferences)
 
-            val contentArea: @Composable (Modifier) -> Unit = { areaModifier ->
-                Column(
-                    areaModifier
-                        .padding(horizontal = if (isTv) 32.dp else if (wide) 28.dp else 16.dp)
-                        .padding(top = if (isTv) 22.dp else if (wide) 18.dp else 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    TopBar(
-                        model = model,
-                        page = page,
-                        wide = wide,
-                        isPhonePrimary = isPhonePrimary,
-                        searching = searching,
-                        onToggleSearch = {
-                            if (searching || model.query.isNotEmpty()) {
-                                searching = false
-                                model.query = ""
-                            } else {
-                                searching = true
+                val contentArea: @Composable (Modifier) -> Unit = { areaModifier ->
+                    Column(
+                        areaModifier
+                            .padding(horizontal = if (isTv) 32.dp else if (wide) 24.dp else 16.dp)
+                            .padding(top = if (isTv) 22.dp else if (wide) 16.dp else 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        TopBar(
+                            model = model,
+                            page = base,
+                            wide = wide,
+                            isTv = isTv,
+                            isPhonePrimary = isPhonePrimary,
+                            twoPane = twoPane,
+                            searching = searching,
+                            onToggleSearch = {
+                                if (searching || model.query.isNotEmpty()) {
+                                    searching = false
+                                    model.query = ""
+                                } else {
+                                    searching = true
+                                }
+                            },
+                            onPlaylist = if (client != null) ({ playlist = true }) else null,
+                            onBack = back,
+                            onExit = requestExit,
+                        )
+                        if (model.busy || model.connecting) {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp)
+                                    .height(3.dp)
+                                    .clip(PillShape),
+                                color = Accent,
+                                trackColor = Control,
+                                strokeCap = StrokeCap.Round,
+                            )
+                        }
+                        if (model.message != 0 && !addSheet) {
+                            InlineBanner(
+                                text = stringResource(model.message),
+                                modifier = Modifier.padding(bottom = 10.dp),
+                                onDismiss = { model.message = 0 },
+                            )
+                        }
+                        key(if (twoPane) "two-pane" else base) {
+                            when (base) {
+                                Page.Library, Page.Files -> if (twoPane) {
+                                    TwoPane(model, listState, searching, { searching = false }, pickFile, isTv)
+                                } else if (base == Page.Library) {
+                                    Library(
+                                        model = model,
+                                        list = listState,
+                                        searching = searching || model.query.isNotEmpty(),
+                                        closeSearch = { searching = false },
+                                        pickFile = pickFile,
+                                        isTv = isTv,
+                                    )
+                                } else {
+                                    model.selected?.let { Files(model, it, isTv) }
+                                }
+                                Page.Add, Page.Edit -> ImportScreen(model, pickFile)
+                                Page.Categories -> Categories(model)
+                                Page.Server -> ServerScreen(model)
+                                Page.Preferences -> Preferences(
+                                    model = model,
+                                    onOpenPlaylist = if (client != null) ({ playlist = true }) else null,
+                                    onOpenSubPage = { destination ->
+                                        returnToPrefs = true
+                                        model.navigate(destination)
+                                    },
+                                    onExit = requestExit,
+                                )
+                                Page.Updates -> UpdatesScreen { LocalComponents(model, it) }
+                                Page.Diagnostics -> org.crabplay.diagnostics.DiagnosticsScreen(model)
                             }
-                        },
-                        onBack = back,
-                        onExit = requestExit,
-                    )
-                    if (model.busy || model.connecting) {
-                        LinearProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 8.dp)
-                                .height(3.dp)
-                                .clip(PillShape),
-                            color = Accent,
-                            trackColor = Control,
-                            strokeCap = StrokeCap.Round,
-                        )
-                    }
-                    if (model.message != 0) {
-                        InlineBanner(
-                            text = stringResource(model.message),
-                            modifier = Modifier.padding(bottom = 10.dp),
-                            onDismiss = { model.message = 0 },
-                        )
-                    }
-                    key(page) {
-                        when (page) {
-                            Page.Library -> Library(
-                                model = model,
-                                list = listState,
-                                grid = gridState,
-                                searching = searching || model.query.isNotEmpty(),
-                                closeSearch = { searching = false },
-                                pickFile = pickFile,
-                                isTv = isTv,
-                            )
-                            Page.Add, Page.Edit -> ImportScreen(model, pickFile)
-                            Page.Categories -> Categories(model)
-                            Page.Files -> model.selected?.let { Files(model, it, isTv) }
-                            Page.Server -> ServerScreen(model)
-                            Page.Preferences -> Preferences(
-                                model = model,
-                                onOpenPlaylist = if (client != null) ({ playlist = true }) else null,
-                                onOpenSubPage = { destination ->
-                                    returnToPrefs = true
-                                    model.navigate(destination)
-                                },
-                                onExit = requestExit,
-                            )
-                            Page.Updates -> UpdatesScreen { LocalComponents(model, it) }
-                            Page.Diagnostics -> org.crabplay.diagnostics.DiagnosticsScreen(model)
                         }
                     }
                 }
-            }
 
-            if (wide) {
-                Row(
-                    Modifier
-                        .fillMaxSize()
-                        .background(Night)
-                        .safeDrawingPadding()
-                        .imePadding()
-                        .onPreviewKeyEvent {
-                            if (it.key == Key.Menu && it.type == KeyEventType.KeyDown) {
-                                menuFocus.requestFocus()
-                                true
-                            } else {
-                                false
-                            }
-                        },
-                ) {
-                    SidebarNavigation(
-                        model = model,
-                        menuFocus = menuFocus,
-                        compact = compactSidebar,
-                        playlist = { playlist = true },
-                        exit = requestExit,
-                    )
-                    VerticalDivider(thickness = 1.dp, color = Hairline.copy(alpha = 0.7f))
-                    contentArea(Modifier.weight(1f).fillMaxHeight())
-                }
-            } else {
-                Column(
-                    Modifier
-                        .fillMaxSize()
-                        .background(Night)
-                        .safeDrawingPadding()
-                        .imePadding(),
-                ) {
-                    contentArea(Modifier.weight(1f).fillMaxWidth())
-                    if (isPhonePrimary) {
-                        PhoneBottomBar(
-                            model = model,
-                            onSelect = { destination ->
-                                returnToPrefs = false
-                                model.navigate(destination)
+                if (wide) {
+                    Row(
+                        Modifier
+                            .fillMaxSize()
+                            .background(Night)
+                            .safeDrawingPadding()
+                            .imePadding()
+                            .onPreviewKeyEvent {
+                                if (it.key == Key.Menu && it.type == KeyEventType.KeyDown) {
+                                    runCatching { menuFocus.requestFocus() }
+                                    true
+                                } else {
+                                    false
+                                }
                             },
-                        )
+                    ) {
+                        NavRail(model = model, menuFocus = menuFocus) { destination ->
+                            returnToPrefs = false
+                            searching = false
+                            model.navigate(destination)
+                        }
+                        VerticalDivider(thickness = 1.dp, color = Hairline.copy(alpha = 0.7f))
+                        contentArea(Modifier.weight(1f).fillMaxHeight())
+                    }
+                } else {
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .background(Night)
+                            .safeDrawingPadding()
+                            .imePadding(),
+                    ) {
+                        contentArea(Modifier.weight(1f).fillMaxWidth())
+                        if (isPhonePrimary) {
+                            PhoneBottomBar(
+                                model = model,
+                                onSelect = { destination ->
+                                    returnToPrefs = false
+                                    model.navigate(destination)
+                                },
+                            )
+                        }
+                    }
+                }
+
+                if (addSheet) {
+                    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                    ModalBottomSheet(
+                        onDismissRequest = { model.navigate(Page.Library) },
+                        sheetState = sheetState,
+                        containerColor = Panel,
+                        contentColor = Ink,
+                    ) {
+                        Column(Modifier.padding(horizontal = 16.dp)) {
+                            Text(
+                                text = stringResource(R.string.add_torrent),
+                                modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
+                                style = MaterialTheme.typography.headlineSmall,
+                            )
+                            if (model.message != 0) {
+                                InlineBanner(
+                                    text = stringResource(model.message),
+                                    modifier = Modifier.padding(top = 10.dp),
+                                    onDismiss = { model.message = 0 },
+                                )
+                            }
+                            if (model.busy) {
+                                LinearProgressIndicator(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 10.dp)
+                                        .height(3.dp)
+                                        .clip(PillShape),
+                                    color = Accent,
+                                    trackColor = Control,
+                                    strokeCap = StrokeCap.Round,
+                                )
+                            }
+                            ImportScreen(model, pickFile)
+                        }
+                    }
+                }
+
+                ModuleInstaller(model)
+                UpdatePrompt(model, visible = page == Page.Library && !exit && !playlist && !searching)
+                if (playlist && client != null) {
+                    Playlist(client.baseUrl) { playlist = false }
+                }
+                if (exit) {
+                    Confirm(
+                        title = stringResource(R.string.exit_message),
+                        label = stringResource(R.string.exit),
+                        dismiss = { exit = false },
+                        destructive = true,
+                    ) {
+                        model.stopLocal()
+                        (context as Activity).finish()
                     }
                 }
             }
+        }
+    }
+}
 
-            ModuleInstaller(model)
-            UpdatePrompt(model, visible = page == Page.Library && !exit && !playlist && !searching)
-            if (playlist && client != null) {
-                Playlist(client.baseUrl) { playlist = false }
-            }
-            if (exit) {
-                Confirm(
-                    title = stringResource(R.string.exit_message),
-                    label = stringResource(R.string.exit),
-                    dismiss = { exit = false },
-                    destructive = true,
-                ) {
-                    model.stopLocal()
-                    (context as Activity).finish()
+@Composable
+private fun TwoPane(
+    model: LibraryModel,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    searching: Boolean,
+    closeSearch: () -> Unit,
+    pickFile: () -> Unit,
+    isTv: Boolean,
+) {
+    Row(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(0.42f).fillMaxHeight()) {
+            Library(
+                model = model,
+                list = listState,
+                searching = searching || model.query.isNotEmpty(),
+                closeSearch = closeSearch,
+                pickFile = pickFile,
+                isTv = isTv,
+                twoPane = true,
+            )
+        }
+        if (model.torrents.isNotEmpty()) {
+            VerticalDivider(
+                modifier = Modifier.padding(horizontal = 20.dp),
+                thickness = 1.dp,
+                color = Hairline.copy(alpha = 0.7f),
+            )
+            Box(Modifier.weight(0.58f).fillMaxHeight()) {
+                val selected = model.selected
+                if (selected != null) {
+                    key(selected.hash) { Files(model, selected, isTv) }
+                } else {
+                    EmptyPane(Modifier.fillMaxSize())
                 }
             }
         }
@@ -306,41 +414,60 @@ private fun TopBar(
     model: LibraryModel,
     page: Page,
     wide: Boolean,
+    isTv: Boolean,
     isPhonePrimary: Boolean,
+    twoPane: Boolean,
     searching: Boolean,
     onToggleSearch: () -> Unit,
+    onPlaylist: (() -> Unit)?,
     onBack: () -> Unit,
     onExit: () -> Unit,
 ) {
     val client = model.api
+    val libraryHeader = page == Page.Library || twoPane
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = if (wide) 12.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (!wide && page == Page.Library) {
-            Brand(compact = true)
+        if (!libraryHeader && !isPhonePrimary) {
+            Tool(stringResource(R.string.back), onBack, Icons.AutoMirrored.Filled.ArrowBack)
+        }
+        if (libraryHeader) {
+            Heading(
+                text = stringResource(R.string.library),
+                modifier = Modifier.padding(start = 2.dp),
+            )
+            if (model.torrents.isNotEmpty()) {
+                Text(
+                    text = model.torrents.size.toString(),
+                    modifier = Modifier.padding(start = 6.dp, top = 4.dp),
+                    style = MaterialTheme.typography.titleMedium.merge(TabularStyle),
+                    color = Soft,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+        } else if (page == Page.Files) {
             Spacer(Modifier.weight(1f))
         } else {
-            if (!isPhonePrimary && page != Page.Library) {
-                Tool(stringResource(R.string.back), onBack, Icons.AutoMirrored.Filled.ArrowBack)
-            }
             Heading(
                 text = stringResource(page.title()),
-                modifier = Modifier.weight(1f).padding(start = if (isPhonePrimary || page == Page.Library) 2.dp else 4.dp),
+                modifier = Modifier.weight(1f).padding(start = if (isPhonePrimary) 2.dp else 4.dp),
             )
         }
 
-        if (page == Page.Library) {
+        if (libraryHeader) {
             if (model.torrents.isNotEmpty()) {
-                Tool(
-                    label = stringResource(R.string.search),
-                    onClick = onToggleSearch,
-                    icon = Icons.Default.Search,
-                    active = searching || model.query.isNotEmpty(),
-                )
+                if (isTv) {
+                    Tool(
+                        label = stringResource(R.string.search),
+                        onClick = onToggleSearch,
+                        icon = Icons.Default.Search,
+                        active = searching || model.query.isNotEmpty(),
+                    )
+                }
                 Tool(
                     label = stringResource(if (model.alphabetical) R.string.sort_date else R.string.sort_title),
                     onClick = model::toggleOrder,
@@ -348,11 +475,18 @@ private fun TopBar(
                     active = model.alphabetical,
                 )
             }
-            Tool(
-                label = stringResource(R.string.refresh),
-                onClick = if (client == null) model::reconnect else model::refresh,
-                icon = Icons.Default.Refresh,
-            )
+            if (wide) {
+                Tool(
+                    label = stringResource(R.string.refresh),
+                    onClick = if (client == null) model::reconnect else model::refresh,
+                    icon = Icons.Default.Refresh,
+                )
+            } else {
+                LibraryMenu(
+                    onRefresh = if (client == null) model::reconnect else model::refresh,
+                    onPlaylist = onPlaylist,
+                )
+            }
         } else if (!wide && page == Page.Preferences) {
             Tool(
                 label = stringResource(R.string.exit),
@@ -365,16 +499,46 @@ private fun TopBar(
 }
 
 @Composable
+private fun LibraryMenu(onRefresh: () -> Unit, onPlaylist: (() -> Unit)?) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Tool(stringResource(R.string.more), { open = true }, Icons.Default.MoreVert)
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            shape = Corners,
+            containerColor = Panel,
+            border = BorderStroke(1.dp, Hairline),
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.refresh), style = MaterialTheme.typography.bodyLarge) },
+                leadingIcon = { Icon(Icons.Default.Refresh, null, Modifier.size(20.dp), tint = Soft) },
+                onClick = {
+                    open = false
+                    onRefresh()
+                },
+            )
+            if (onPlaylist != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.playlist), style = MaterialTheme.typography.bodyLarge) },
+                    leadingIcon = {
+                        Icon(painterResource(R.drawable.ic_outline_playlist_play), null, Modifier.size(20.dp), tint = Soft)
+                    },
+                    onClick = {
+                        open = false
+                        onPlaylist()
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun PhoneBottomBar(
     model: LibraryModel,
     onSelect: (Page) -> Unit,
 ) {
-    val ready = model.api != null && model.connectionError == 0
-    val statusDot = when {
-        model.connecting -> Soft
-        ready -> Online
-        else -> Danger
-    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -410,7 +574,7 @@ private fun PhoneBottomBar(
                 selected = model.page == Page.Server,
                 onClick = { onSelect(Page.Server) },
                 modifier = Modifier.weight(1f),
-                dotColor = statusDot,
+                dotColor = serverDot(model),
             ) {
                 Glyph(R.drawable.round_live_tv_24)
             }
@@ -423,6 +587,16 @@ private fun PhoneBottomBar(
                 Icon(Icons.Default.Settings, null, Modifier.size(23.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun serverDot(model: LibraryModel): Color {
+    val ready = model.api != null && model.connectionError == 0
+    return when {
+        model.connecting -> Soft
+        ready -> Online
+        else -> Danger
     }
 }
 
@@ -453,30 +627,116 @@ private fun BottomTab(
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Box {
-                androidx.compose.runtime.CompositionLocalProvider(
-                    androidx.compose.material3.LocalContentColor provides fg,
-                ) {
-                    icon()
-                }
-                if (dotColor != null) {
-                    Box(
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(Panel)
-                            .padding(1.5.dp)
-                            .clip(CircleShape)
-                            .background(dotColor),
-                    )
-                }
-            }
+            StatusIcon(fg, dotColor, Panel, icon)
         }
         Text(
             text = label,
             color = if (selected) Ink else Soft,
             style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun StatusIcon(tint: Color, dotColor: Color?, ring: Color, icon: @Composable () -> Unit) {
+    Box {
+        CompositionLocalProvider(LocalContentColor provides tint) {
+            icon()
+        }
+        if (dotColor != null) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(ring)
+                    .padding(1.5.dp)
+                    .clip(CircleShape)
+                    .background(dotColor),
+            )
+        }
+    }
+}
+
+/** Narrow navigation for TV and tablets. Labels stay visible, so icons never need guessing. */
+@Composable
+private fun NavRail(
+    model: LibraryModel,
+    menuFocus: FocusRequester,
+    go: (Page) -> Unit,
+) {
+    val page = model.page
+    Column(
+        Modifier
+            .width(if (LocalIsTv.current) 96.dp else 88.dp)
+            .fillMaxHeight()
+            .background(Panel)
+            .padding(horizontal = 8.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Mascot(Modifier.padding(bottom = 10.dp).size(54.dp, 36.dp))
+        RailItem(
+            label = stringResource(R.string.library),
+            selected = page in listOf(Page.Library, Page.Files, Page.Edit, Page.Categories),
+            modifier = Modifier.focusRequester(menuFocus),
+            onClick = { go(Page.Library) },
+        ) { Glyph(R.drawable.round_view_list_24) }
+        RailItem(
+            label = stringResource(R.string.add),
+            selected = page == Page.Add,
+            onClick = { go(Page.Add) },
+        ) { Icon(Icons.Default.Add, null, Modifier.size(24.dp)) }
+        Spacer(Modifier.weight(1f))
+        RailItem(
+            label = stringResource(R.string.server),
+            selected = page == Page.Server,
+            dotColor = serverDot(model),
+            onClick = { go(Page.Server) },
+        ) { Glyph(R.drawable.round_live_tv_24) }
+        RailItem(
+            label = stringResource(R.string.preferences),
+            selected = page in listOf(Page.Preferences, Page.Diagnostics, Page.Updates),
+            onClick = { go(Page.Preferences) },
+        ) { Icon(Icons.Default.Settings, null, Modifier.size(23.dp)) }
+    }
+}
+
+@Composable
+private fun RailItem(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    dotColor: Color? = null,
+    icon: @Composable () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { this.selected = selected }
+            .pressable(shape = RoundedCornerShape(14.dp), onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(PillShape)
+                .background(if (selected) colors.primaryContainer else Color.Transparent)
+                .padding(horizontal = 16.dp, vertical = 5.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            StatusIcon(if (selected) colors.primary else Soft, dotColor, Panel, icon)
+        }
+        Text(
+            text = label,
+            color = if (selected) Ink else Soft,
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -507,192 +767,6 @@ fun Mascot(modifier: Modifier) {
 }
 
 @Composable
-private fun Brand(compact: Boolean = false) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Mascot(if (compact) Modifier.size(42.dp, 28.dp) else Modifier.size(48.dp, 32.dp))
-        Spacer(Modifier.width(7.dp))
-        val size = if (compact) 20.sp else 22.sp
-        Text("Crab", color = Accent, fontSize = size, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp)
-        Text("Play", color = Ink, fontSize = size, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
-    }
-}
-
-@Composable
-private fun SidebarNavigation(
-    model: LibraryModel,
-    menuFocus: FocusRequester,
-    compact: Boolean,
-    playlist: () -> Unit,
-    exit: () -> Unit,
-) {
-    val isTv = LocalIsTv.current
-    val dense = compact
-
-    fun go(page: Page) {
-        model.navigate(page)
-    }
-
-    Column(
-        Modifier
-            .width(if (isTv) 256.dp else 244.dp)
-            .fillMaxHeight()
-            .background(Panel)
-            .padding(horizontal = 14.dp, vertical = if (dense) 12.dp else 18.dp),
-    ) {
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(if (dense) 2.dp else 4.dp),
-        ) {
-            Row(Modifier.padding(start = 10.dp, top = 4.dp, bottom = if (dense) 10.dp else 16.dp)) {
-                Brand()
-            }
-            Action(
-                label = stringResource(R.string.add),
-                onClick = { go(Page.Add) },
-                modifier = Modifier.fillMaxWidth().focusRequester(menuFocus),
-                primary = true,
-            ) { Icon(Icons.Default.Add, null, Modifier.size(20.dp)) }
-
-            Spacer(Modifier.height(if (dense) 6.dp else 10.dp))
-            if (!dense) {
-                SidebarSectionLabel(R.string.nav_library_section)
-            }
-            ListButton(
-                label = stringResource(R.string.library),
-                onClick = { go(Page.Library) },
-                icon = { Glyph(R.drawable.round_view_list_24) },
-                selected = model.page in listOf(Page.Library, Page.Files, Page.Edit),
-                compact = dense,
-            ) {
-                if (model.torrents.isNotEmpty()) {
-                    StatusPill(
-                        text = model.torrents.size.toString(),
-                        color = if (model.page == Page.Library) MaterialTheme.colorScheme.onPrimaryContainer else Soft,
-                        containerColor = if (model.page == Page.Library) Accent.copy(alpha = 0.2f) else Control,
-                    )
-                }
-            }
-            ListButton(
-                label = stringResource(R.string.categories),
-                onClick = { go(Page.Categories) },
-                icon = { Glyph(R.drawable.round_filter_list_24) },
-                selected = model.page == Page.Categories,
-                compact = dense,
-            )
-            if (model.api != null) {
-                ListButton(
-                    label = stringResource(R.string.playlist),
-                    onClick = playlist,
-                    icon = { Glyph(R.drawable.ic_outline_playlist_play) },
-                    compact = dense,
-                )
-            }
-
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = if (dense) 4.dp else 8.dp, horizontal = 8.dp),
-                color = Hairline.copy(alpha = 0.65f),
-            )
-            if (!dense) {
-                SidebarSectionLabel(R.string.nav_system_section)
-            }
-            ListButton(
-                label = stringResource(R.string.page_diagnostics),
-                onClick = { go(Page.Diagnostics) },
-                icon = { Glyph(R.drawable.player_chart) },
-                selected = model.page == Page.Diagnostics,
-                compact = dense,
-            )
-            ListButton(
-                label = stringResource(R.string.page_updates),
-                onClick = { go(Page.Updates) },
-                icon = { Icon(Icons.Default.Refresh, null, Modifier.size(22.dp)) },
-                selected = model.page == Page.Updates,
-                compact = dense,
-            )
-            ListButton(
-                label = stringResource(R.string.preferences),
-                onClick = { go(Page.Preferences) },
-                icon = { Icon(Icons.Default.Settings, null, Modifier.size(22.dp)) },
-                selected = model.page == Page.Preferences,
-                compact = dense,
-            )
-            ListButton(
-                label = stringResource(R.string.exit),
-                onClick = exit,
-                icon = { Glyph(R.drawable.ic_outline_exit_to_app) },
-                compact = dense,
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        ServerStatusCard(model = model, selected = model.page == Page.Server) { go(Page.Server) }
-    }
-}
-
-@Composable
-private fun SidebarSectionLabel(resId: Int) {
-    Text(
-        text = stringResource(resId).uppercase(),
-        modifier = Modifier.padding(start = 14.dp, top = 4.dp, bottom = 2.dp),
-        style = MaterialTheme.typography.labelSmall,
-        color = Soft.copy(alpha = 0.8f),
-        letterSpacing = 0.8.sp,
-        fontWeight = FontWeight.Bold,
-    )
-}
-
-@Composable
 fun Glyph(icon: Int) {
     Icon(painterResource(icon), null, Modifier.size(22.dp))
-}
-
-@Composable
-private fun ServerStatusCard(model: LibraryModel, selected: Boolean, click: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val ready = model.api != null && model.connectionError == 0
-    val dot = when {
-        model.connecting -> Soft
-        ready -> Online
-        else -> Danger
-    }
-    val address = model.api?.baseUrl?.substringAfter("://")
-    val subtitle = address ?: stringResource(if (model.connecting) R.string.starting else R.string.stopped)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics { this.selected = selected }
-            .pressable(
-                fill = if (selected) colors.primaryContainer else CardSurface,
-                border = BorderStroke(1.dp, if (selected) colors.primary.copy(alpha = 0.5f) else Hairline.copy(alpha = 0.7f)),
-                onClick = click,
-            )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(
-            Modifier
-                .size(10.dp)
-                .clip(CircleShape)
-                .background(dot.copy(alpha = 0.25f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
-                text = if (!ready || model.version.isBlank()) stringResource(R.string.server) else model.version,
-                style = MaterialTheme.typography.titleSmall,
-                color = if (selected) colors.onPrimaryContainer else Ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall.merge(TabularStyle),
-                color = Soft,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
 }

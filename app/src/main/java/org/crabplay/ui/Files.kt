@@ -15,13 +15,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -32,6 +33,9 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -40,7 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,36 +54,50 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.crabplay.ImportDraft
 import org.crabplay.LibraryModel
 import org.crabplay.Page
 import org.crabplay.R
 import org.crabplay.api.Torrent
+import org.crabplay.api.TorrentFile
 import org.crabplay.player.PlaybackHistory
-import org.crabplay.player.PlayerActivity
+import org.crabplay.player.PlaybackProgress
+import org.crabplay.player.PlayTarget
+import org.crabplay.player.episodeLabel
 import org.crabplay.player.isMedia
+import org.crabplay.player.mediaFiles
+import org.crabplay.player.nextTarget
+import org.crabplay.player.resumePosition
 import java.io.IOException
 
 @Composable
 fun Files(model: LibraryModel, item: Torrent, isTv: Boolean) {
     val context = LocalContext.current
     val client = model.api ?: return
-    var revision by remember { mutableLongStateOf(0L) }
+    val player = LocalPlayer.current
+    var cleared by remember { mutableIntStateOf(0) }
     var removing by remember { mutableStateOf(false) }
-    val start = remember { FocusRequester() }
+    val primaryFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val wide = LocalWide.current
     val sync = model.settings?.trackTimecode == true
     val canWrite = sync && model.settings?.readOnly == false
+    val readOnly = model.settings?.readOnly == true
     var positions by remember(item.hash, client) { mutableStateOf(emptyMap<Int, Long>()) }
     LaunchedEffect(item.hash, client, sync) {
         positions = if (sync) {
@@ -92,12 +110,15 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean) {
             emptyMap()
         }
     }
-    val files = remember(item.files) {
-        item.files.sortedBy { !it.isMedia() }
-    }
-    LifecycleResumeEffect(Unit) {
-        revision++
-        onPauseOrDispose { }
+    val history = remember(item.hash, player.revision, cleared) { player.history(item.hash) }
+    val files = remember(item.files) { item.files.sortedBy { !it.isMedia() } }
+    val target = remember(item.files, history, positions) { nextTarget(item.files, history, positions) }
+    val mediaCount = remember(item.files) { mediaFiles(item.files).size }
+    LaunchedEffect(item.hash) {
+        if (isTv) {
+            delay(64)
+            runCatching { primaryFocus.requestFocus() }
+        }
     }
 
     fun magnet(share: Boolean) {
@@ -122,7 +143,7 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean) {
 
     val resetHistory: () -> Unit = {
         PlaybackHistory.clear(context, item.hash)
-        revision++
+        cleared++
         positions = emptyMap()
         scope.launch {
             try {
@@ -136,110 +157,49 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean) {
 
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(top = 4.dp, bottom = if (isTv) 36.dp else 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(
+            start = if (wide) 4.dp else 0.dp,
+            end = if (wide) 4.dp else 0.dp,
+            top = 4.dp,
+            bottom = if (isTv) 36.dp else 24.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        item {
-            SurfaceGroup(padding = if (wide) 18.dp else 14.dp, spacing = 14.dp) {
+        item(key = "header") {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                TorrentHeader(model, item)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (model.showCovers) {
-                        Cover(
-                            item = item,
-                            width = if (wide) 86.dp else 68.dp,
-                            height = if (wide) 124.dp else 98.dp,
-                        )
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = item.displayTitle,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = Ink,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (item.size > 0) {
-                                StatusPill(text = formatSize(item.size))
-                            }
-                            StatusPill(text = categoryLabel(item.category))
-                            if (files.isNotEmpty()) {
-                                StatusPill(text = stringResource(R.string.files_count, files.size))
-                            }
-                        }
-                    }
-                }
-
-                Stats(item)
-
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (model.settings?.readOnly != true) {
-                        item {
-                            Action(
-                                label = stringResource(R.string.edit),
-                                onClick = {
-                                    model.draft = ImportDraft(
-                                        title = item.title,
-                                        category = item.category,
-                                        poster = item.poster,
-                                    )
-                                    model.navigate(Page.Edit)
-                                },
-                                compact = true,
-                            ) { Icon(Icons.Default.Edit, null, Modifier.size(18.dp)) }
-                        }
-                    }
-                    item {
-                        Action(
-                            label = stringResource(R.string.copy_magnet),
-                            onClick = { magnet(false) },
-                            compact = true,
-                        ) { Glyph(R.drawable.ic_outline_content_copy) }
-                    }
-                    if (!isTv) {
-                        item {
-                            Action(
-                                label = stringResource(R.string.share_magnet),
-                                onClick = { magnet(true) },
-                                compact = true,
-                            ) { Icon(Icons.Default.Share, null, Modifier.size(18.dp)) }
-                        }
-                    }
-                    item {
-                        Action(
-                            label = stringResource(R.string.reset_history),
-                            onClick = resetHistory,
-                            compact = true,
-                        ) { Icon(Icons.Default.Refresh, null, Modifier.size(18.dp)) }
-                    }
-                    item {
-                        Action(
-                            label = stringResource(R.string.stop_torrent),
-                            onClick = { model.closeTorrent(item, false) },
-                            compact = true,
-                        ) { Icon(Icons.Default.Close, null, Modifier.size(18.dp)) }
-                    }
-                    if (model.settings?.readOnly != true) {
-                        item {
-                            Action(
-                                label = stringResource(R.string.remove),
-                                onClick = { removing = true },
-                                danger = true,
-                                compact = true,
-                            ) { Icon(Icons.Default.Delete, null, Modifier.size(18.dp)) }
-                        }
-                    }
+                    PrimaryPlay(
+                        item = item,
+                        target = target,
+                        mediaCount = mediaCount,
+                        preparing = player.preparing == item.hash,
+                        modifier = Modifier.weight(1f).focusRequester(primaryFocus),
+                        onPlay = { file, resume -> player.play(item.hash, file, resume) },
+                        onCancel = player::cancel,
+                    )
+                    TorrentMenu(
+                        isTv = isTv,
+                        readOnly = readOnly,
+                        onEdit = {
+                            model.draft = ImportDraft(
+                                title = item.title,
+                                category = item.category,
+                                poster = item.poster,
+                            )
+                            model.navigate(Page.Edit)
+                        },
+                        onCopyMagnet = { magnet(false) },
+                        onShareMagnet = { magnet(true) },
+                        onResetHistory = resetHistory,
+                        onStop = { model.closeTorrent(item, false) },
+                        onRemove = { removing = true },
+                    )
                 }
-
                 if (model.connectionError != 0) {
                     InlineBanner(text = stringResource(model.connectionError), error = true)
                     Action(stringResource(R.string.retry), model::refresh, primary = true, compact = true)
@@ -248,8 +208,8 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean) {
         }
 
         if (files.isEmpty()) {
-            item {
-                SurfaceGroup(padding = 16.dp, spacing = 12.dp) {
+            item(key = "metadata") {
+                SurfaceGroup(modifier = Modifier.padding(top = 10.dp), padding = 16.dp, spacing = 12.dp) {
                     if (item.error != null || item.stat == 4) {
                         InlineBanner(
                             text = item.error ?: stringResource(R.string.failed_metadata),
@@ -258,7 +218,7 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean) {
                     } else {
                         Caption(stringResource(R.string.metadata))
                         LinearProgressIndicator(
-                            modifier = Modifier.fillMaxWidth().height(5.dp).clip(PillShape),
+                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(PillShape),
                             color = Accent,
                             trackColor = Control,
                             strokeCap = StrokeCap.Round,
@@ -268,45 +228,33 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean) {
                         stringResource(R.string.stop_torrent),
                         { model.closeTorrent(item, false) },
                         Modifier.fillMaxWidth(),
+                        compact = true,
+                    )
+                }
+            }
+        } else {
+            item(key = "files-title") {
+                Row(
+                    modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(stringResource(R.string.files), style = MaterialTheme.typography.titleMedium, color = Ink)
+                    Text(
+                        files.size.toString(),
+                        style = MaterialTheme.typography.labelMedium.merge(TabularStyle),
+                        color = Soft,
                     )
                 }
             }
         }
 
-        itemsIndexed(files, key = { _, file -> file.id }) { index, file ->
+        itemsIndexed(files, key = { _, file -> file.id }) { _, file ->
             val url = remember(file, client) { client.streamUrl(item.hash, file) }
-            val key = "${item.hash}:${file.id}"
-            val progress = remember(key, revision) { PlaybackHistory.read(context, key) }
-            val resumeMs = progress?.positionMs ?: positions[file.id] ?: 0L
-            var choosing by remember { mutableStateOf(false) }
+            val progress = history[file.id]
+            val resumeMs = resumePosition(file, history, positions)
             var info by remember { mutableStateOf(false) }
             var actionsOpen by remember { mutableStateOf(false) }
-            val isMediaFile = remember(file.name) { file.isMedia() }
-
-            val play: (String) -> Unit = { choice ->
-                if (choice == "ask") {
-                    choosing = true
-                } else if (choice != "internal") {
-                    choosing = !PlayerActivity.openExternal(
-                        context, client, url, file.name, file.length, choice,
-                    )
-                    if (choosing && choice == model.playerChoice) model.choosePlayer("ask")
-                } else {
-                    val intent = PlayerActivity.intent(
-                        context, client, url, file.name, key, file.length,
-                        syncAddress = client.baseUrl.takeIf { canWrite },
-                        resumeMs = resumeMs,
-                    )
-                    context.startActivity(intent)
-                }
-            }
-
-            if (choosing) {
-                PlayerPicker(model, false, { choosing = false }) { choice ->
-                    choosing = false
-                    play(choice)
-                }
-            }
             if (info) {
                 MediaInfoDialog(client, item.hash, file.id) { info = false }
             }
@@ -316,7 +264,7 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean) {
                     url = url,
                     choosePlayer = {
                         actionsOpen = false
-                        choosing = true
+                        player.request = PlayRequest(item.hash, file, resumeMs)
                     },
                     openInfo = if (model.ffprobe || model.remote.isNotEmpty()) {
                         {
@@ -327,126 +275,15 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean) {
                     dismiss = { actionsOpen = false },
                 )
             }
-
-            val rowModifier = if (index == 0) Modifier.focusRequester(start) else Modifier
-            val watched = progress?.completed == true
-            val inProgress = resumeMs > 0 && !watched
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    modifier = rowModifier
-                        .weight(1f)
-                        .pressable(
-                            fill = CardSurface,
-                            shape = CardCorners,
-                            border = BorderStroke(1.dp, Hairline.copy(alpha = 0.75f)),
-                            scaleOnFocus = isTv,
-                            onClick = { play(model.playerChoice) },
-                        )
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    val badgeBg = when {
-                        watched -> OnlineContainer
-                        isMediaFile -> MaterialTheme.colorScheme.primaryContainer
-                        else -> Control
-                    }
-                    val badgeFg = when {
-                        watched -> Online
-                        isMediaFile -> Accent
-                        else -> Soft
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(badgeBg),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (watched) {
-                            Icon(Icons.Default.Check, stringResource(R.string.watched), tint = badgeFg, modifier = Modifier.size(20.dp))
-                        } else if (isMediaFile) {
-                            Icon(Icons.Default.PlayArrow, null, tint = badgeFg, modifier = Modifier.size(22.dp))
-                        } else {
-                            Glyph(R.drawable.twotone_folder_16)
-                        }
-                    }
-
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        val parent = file.path.substringBeforeLast('/', "").removePrefix(item.name).trim('/')
-                        if (parent.isNotEmpty()) {
-                            Text(
-                                text = parent,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Soft,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Text(
-                            text = file.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Ink,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = formatSize(file.length),
-                                style = MaterialTheme.typography.bodyMedium.merge(TabularStyle),
-                                color = Soft,
-                            )
-                            if (watched) {
-                                StatusPill(
-                                    text = stringResource(R.string.watched),
-                                    color = OnOnlineContainer,
-                                    containerColor = OnlineContainer,
-                                )
-                            } else if (inProgress) {
-                                StatusPill(
-                                    text = stringResource(
-                                        R.string.resume_from,
-                                        DateUtils.formatElapsedTime(resumeMs / 1000),
-                                    ),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                )
-                            }
-                        }
-                        if (progress != null && progress.fraction > 0 && !watched) {
-                            LinearProgressIndicator(
-                                progress = { progress.fraction },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 2.dp)
-                                    .height(4.dp)
-                                    .clip(PillShape),
-                                color = Accent,
-                                trackColor = Control,
-                                strokeCap = StrokeCap.Round,
-                            )
-                        }
-                    }
-                }
-                Tool(
-                    label = stringResource(R.string.more),
-                    onClick = { actionsOpen = true },
-                    icon = Icons.Default.MoreVert,
-                    tint = Soft,
-                )
-            }
-            if (index == 0 && isTv) {
-                LaunchedEffect(Unit) { start.requestFocus() }
-            }
+            FileRow(
+                item = item,
+                file = file,
+                progress = progress,
+                resumeMs = resumeMs,
+                current = file == target?.file && mediaCount > 1,
+                onPlay = { player.play(item.hash, file, resumeMs) },
+                onMore = { actionsOpen = true },
+            )
         }
     }
 
@@ -464,65 +301,357 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean) {
 }
 
 @Composable
-private fun Stats(item: Torrent) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MetricTile(
-                label = stringResource(R.string.download_speed),
-                value = "↓ " + speed(item.downloadSpeed),
-                modifier = Modifier.weight(1f),
-                accent = item.downloadSpeed > 0,
-            )
-            MetricTile(
-                label = stringResource(R.string.upload_speed),
-                value = "↑ " + speed(item.uploadSpeed),
-                modifier = Modifier.weight(1f),
-            )
-            MetricTile(
-                label = stringResource(R.string.peers_short),
-                value = "${item.activePeers} / ${item.totalPeers}",
-                modifier = Modifier.weight(0.9f),
+private fun TorrentHeader(model: LibraryModel, item: Torrent) {
+    val colors = MaterialTheme.colorScheme
+    val wide = LocalWide.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (model.showCovers) {
+            Cover(
+                item = item,
+                width = if (wide) 92.dp else 76.dp,
+                height = if (wide) 134.dp else 110.dp,
+                corner = 10.dp,
             )
         }
-        if (item.loadedSize > 0) {
-            Caption("${stringResource(R.string.cache)}: ${formatSize(item.loadedSize)}")
-        }
-        if (item.stat == 2 && item.preloadSize > 0) {
-            val targetFraction = (item.preloadedBytes.toFloat() / item.preloadSize).coerceIn(0f, 1f)
-            val animatedFraction by animateFloatAsState(
-                targetValue = targetFraction,
-                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
-                label = "filesPreload",
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = item.displayTitle,
+                style = if (wide) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
+                color = Ink,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
             )
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Caption(stringResource(R.string.preload))
-                    Text(
-                        text = "${(animatedFraction * 100).toInt()}%  ·  ${
-                            stringResource(
-                                R.string.preparing_bytes,
-                                formatSize(item.preloadedBytes),
-                                formatSize(item.preloadSize),
-                            )
-                        }",
-                        style = MaterialTheme.typography.labelMedium.merge(TabularStyle),
-                        color = Accent,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                LinearProgressIndicator(
-                    progress = { animatedFraction },
-                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(PillShape),
-                    color = Accent,
-                    trackColor = Control,
-                    strokeCap = StrokeCap.Round,
+            val meta = buildList {
+                if (item.category.isNotBlank()) add(categoryLabel(item.category))
+                if (item.size > 0) add(formatSize(item.size))
+                if (item.files.isNotEmpty()) add(stringResource(R.string.files_count, item.files.size))
+            }.joinToString("  ·  ")
+            if (meta.isNotEmpty()) {
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodyMedium.merge(TabularStyle),
+                    color = Soft,
+                    maxLines = 2,
                 )
             }
+            val (status, statusColor) = when {
+                item.stat == 1 -> stringResource(R.string.metadata) to colors.primary
+                item.stat == 4 -> stringResource(R.string.failed_metadata) to colors.error
+                item.stat == 5 -> stringResource(R.string.inactive) to Soft
+                else -> stringResource(R.string.active) to Online
+            }
+            val live = buildList {
+                if (item.stat != 5 && item.stat != 4) {
+                    add("↓ " + speed(item.downloadSpeed))
+                    add("↑ " + speed(item.uploadSpeed))
+                    add(stringResource(R.string.peers, item.activePeers, item.totalPeers))
+                }
+                if (item.loadedSize > 0) add("${stringResource(R.string.cache)}: ${formatSize(item.loadedSize)}")
+            }
+            Text(
+                text = buildAnnotatedString {
+                    withStyle(SpanStyle(color = statusColor, fontWeight = FontWeight.SemiBold)) { append("● $status") }
+                    for (part in live) {
+                        append("   ")
+                        append(part)
+                    }
+                },
+                style = MaterialTheme.typography.labelMedium.merge(TabularStyle),
+                color = Soft,
+            )
         }
+    }
+    Preload(item)
+}
+
+@Composable
+private fun Preload(item: Torrent) {
+    if (item.stat != 2 || item.preloadSize <= 0) return
+    val targetFraction = (item.preloadedBytes.toFloat() / item.preloadSize).coerceIn(0f, 1f)
+    val animatedFraction by animateFloatAsState(
+        targetValue = targetFraction,
+        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        label = "filesPreload",
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Caption(stringResource(R.string.preload))
+            Text(
+                text = "${(animatedFraction * 100).toInt()}%  ·  ${
+                    stringResource(
+                        R.string.preparing_bytes,
+                        formatSize(item.preloadedBytes),
+                        formatSize(item.preloadSize),
+                    )
+                }",
+                style = MaterialTheme.typography.labelMedium.merge(TabularStyle),
+                color = Accent,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        LinearProgressIndicator(
+            progress = { animatedFraction },
+            modifier = Modifier.fillMaxWidth().height(4.dp).clip(PillShape),
+            color = Accent,
+            trackColor = Control,
+            strokeCap = StrokeCap.Round,
+        )
+    }
+}
+
+@Composable
+private fun PrimaryPlay(
+    item: Torrent,
+    target: PlayTarget?,
+    mediaCount: Int,
+    preparing: Boolean,
+    modifier: Modifier,
+    onPlay: (TorrentFile, Long) -> Unit,
+    onCancel: () -> Unit,
+) {
+    if (preparing) {
+        Action(
+            label = stringResource(R.string.waiting_files),
+            onClick = onCancel,
+            modifier = modifier,
+            primary = true,
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                color = MaterialTheme.colorScheme.onPrimary,
+                strokeWidth = 2.dp,
+            )
+        }
+        return
+    }
+    val episode = target?.file?.name?.let(::episodeLabel)
+    val label = when {
+        target == null -> stringResource(R.string.watch)
+        target.resumeMs > 0 -> {
+            val time = stringResource(R.string.resume_from, DateUtils.formatElapsedTime(target.resumeMs / 1000))
+                .replaceFirstChar { it.lowercase() }
+            stringResource(R.string.resume_file, if (episode != null) "$episode · $time" else time)
+        }
+        episode != null && mediaCount > 1 -> stringResource(R.string.watch_file, episode)
+        else -> stringResource(R.string.watch)
+    }
+    Action(
+        label = label,
+        onClick = { target?.let { onPlay(it.file, it.resumeMs) } },
+        modifier = modifier,
+        primary = true,
+        enabled = target != null && item.stat != 4,
+    ) {
+        Icon(Icons.Default.PlayArrow, null, Modifier.size(22.dp))
+    }
+}
+
+@Composable
+private fun TorrentMenu(
+    isTv: Boolean,
+    readOnly: Boolean,
+    onEdit: () -> Unit,
+    onCopyMagnet: () -> Unit,
+    onShareMagnet: () -> Unit,
+    onResetHistory: () -> Unit,
+    onStop: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Box {
+        Box(
+            modifier = Modifier
+                .size(if (isTv) 52.dp else 48.dp)
+                .pressable(
+                    fill = Control,
+                    border = BorderStroke(1.dp, Hairline.copy(alpha = 0.65f)),
+                    onClick = { open = true },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Default.MoreVert, stringResource(R.string.torrent_actions), Modifier.size(22.dp), tint = Ink)
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            shape = Corners,
+            containerColor = Panel,
+            border = BorderStroke(1.dp, Hairline),
+        ) {
+            @Composable
+            fun entry(label: Int, icon: ImageVector?, glyph: Int = 0, danger: Boolean = false, action: () -> Unit) {
+                val tint = if (danger) colors.error else Ink
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            stringResource(label),
+                            color = tint,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    },
+                    leadingIcon = {
+                        if (icon != null) {
+                            Icon(icon, null, Modifier.size(20.dp), tint = if (danger) colors.error else Soft)
+                        } else {
+                            Icon(painterResource(glyph), null, Modifier.size(20.dp), tint = Soft)
+                        }
+                    },
+                    onClick = {
+                        open = false
+                        action()
+                    },
+                )
+            }
+            if (!readOnly) entry(R.string.edit, Icons.Default.Edit, action = onEdit)
+            entry(R.string.copy_magnet, null, R.drawable.ic_outline_content_copy, action = onCopyMagnet)
+            if (!isTv) entry(R.string.share_magnet, Icons.Default.Share, action = onShareMagnet)
+            entry(R.string.reset_history, Icons.Default.Refresh, action = onResetHistory)
+            entry(R.string.stop_torrent, Icons.Default.Close, action = onStop)
+            if (!readOnly) entry(R.string.remove, Icons.Default.Delete, danger = true, action = onRemove)
+        }
+    }
+}
+
+@Composable
+private fun FileRow(
+    item: Torrent,
+    file: TorrentFile,
+    progress: PlaybackProgress?,
+    resumeMs: Long,
+    current: Boolean,
+    onPlay: () -> Unit,
+    onMore: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val isTv = LocalIsTv.current
+    val isMediaFile = remember(file.name) { file.isMedia() }
+    val watched = progress?.completed == true
+    val inProgress = resumeMs > 0 && !watched
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = if (isTv) 60.dp else 56.dp)
+                .pressable(
+                    fill = if (current) colors.primaryContainer else Color.Transparent,
+                    shape = RoundedCornerShape(12.dp),
+                    onClick = onPlay,
+                )
+                .padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            val (badgeBg, badgeFg) = when {
+                current -> colors.primary to colors.onPrimary
+                watched -> OnlineContainer to Online
+                else -> Control to if (isMediaFile) Ink else Soft
+            }
+            Box(
+                modifier = Modifier.size(34.dp).clip(CircleShape).background(badgeBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    watched && !current ->
+                        Icon(Icons.Default.Check, stringResource(R.string.watched), Modifier.size(18.dp), tint = badgeFg)
+                    isMediaFile -> Icon(Icons.Default.PlayArrow, null, Modifier.size(20.dp), tint = badgeFg)
+                    else -> Icon(painterResource(R.drawable.twotone_folder_16), null, Modifier.size(18.dp), tint = badgeFg)
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                val parent = file.path.substringBeforeLast('/', "").removePrefix(item.name).trim('/')
+                if (parent.isNotEmpty()) {
+                    Text(
+                        text = parent,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Soft,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = file.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = when {
+                        current -> colors.onPrimaryContainer
+                        watched -> Soft
+                        else -> Ink
+                    },
+                    fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val meta = buildList {
+                    add(formatSize(file.length))
+                    if (watched) {
+                        add(stringResource(R.string.watched))
+                    } else if (inProgress) {
+                        add(stringResource(R.string.resume_from, DateUtils.formatElapsedTime(resumeMs / 1000)))
+                    }
+                }.joinToString("  ·  ")
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.labelMedium.merge(TabularStyle),
+                    color = if (inProgress) colors.primary else Soft,
+                    maxLines = 1,
+                )
+                if (progress != null && progress.fraction > 0 && !watched) {
+                    LinearProgressIndicator(
+                        progress = { progress.fraction },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 3.dp)
+                            .height(3.dp)
+                            .clip(PillShape),
+                        color = Accent,
+                        trackColor = Control,
+                        strokeCap = StrokeCap.Round,
+                        gapSize = 0.dp,
+                        drawStopIndicator = {},
+                    )
+                }
+            }
+        }
+        Tool(
+            label = stringResource(R.string.more),
+            onClick = onMore,
+            icon = Icons.Default.MoreVert,
+            tint = Soft,
+        )
+    }
+}
+
+/** Shown beside the list on wide screens before a torrent is opened. */
+@Composable
+fun EmptyPane(modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Mascot(Modifier.size(150.dp, 100.dp))
+        Text(
+            text = stringResource(R.string.select_torrent_title),
+            modifier = Modifier.padding(top = 16.dp),
+            style = MaterialTheme.typography.titleLarge,
+            color = Ink,
+        )
+        Caption(
+            text = stringResource(R.string.select_torrent_hint),
+            modifier = Modifier.padding(top = 6.dp).widthIn(max = 320.dp),
+        )
     }
 }
 
@@ -581,6 +710,6 @@ private fun FileActionsDialog(
                 )
             }
         }
-        LaunchedEffect(Unit) { startFocus.requestFocus() }
+        LaunchedEffect(Unit) { runCatching { startFocus.requestFocus() } }
     }
 }

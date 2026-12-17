@@ -258,7 +258,8 @@ class PlayerActivity : Activity(), Player.Listener {
             historyKey,
             current.currentPosition,
             current.duration,
-            completed = current.playbackState == Player.STATE_ENDED
+            completed = current.playbackState == Player.STATE_ENDED,
+            name = mediaTitle,
         )
     }
 

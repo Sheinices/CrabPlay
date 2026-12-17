@@ -1,0 +1,22 @@
+<resources>
+    <string name="clip_found">Найдено в буфере обмена</string>
+    <string name="clip_in_library">Эта раздача уже в библиотеке</string>
+    <string name="add_and_watch">Добавить и смотреть</string>
+    <string name="add_only">Только добавить</string>
+    <string name="open">Открыть</string>
+    <string name="or_divider">или</string>
+    <string name="server_strip_local">Сервер на устройстве</string>
+    <string name="server_strip_remote">Сервер %1$s</string>
+    <string name="watch">Смотреть</string>
+    <string name="watch_file">Смотреть %1$s</string>
+    <string name="resume_file">Продолжить %1$s</string>
+    <string name="resume_short">Продолжить</string>
+    <string name="waiting_files">Ждём список файлов…</string>
+    <string name="no_media">В раздаче нет видео и аудио</string>
+    <string name="all_files">Все файлы и действия (%1$d)</string>
+    <string name="select_torrent_title">Выберите раздачу</string>
+    <string name="select_torrent_hint">Здесь появятся файлы и кнопка «Продолжить».</string>
+    <string name="torrent_actions">Действия с раздачей</string>
+    <string name="loading_files">Загружаем файлы…</string>
+    <string name="all_short">Все</string>
+</resources>

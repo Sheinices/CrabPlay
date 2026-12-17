@@ -15,7 +15,8 @@ data class PlaybackProgress(
     val positionMs: Long,
     val durationMs: Long,
     val completed: Boolean,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val name: String = "",
 ) {
     val fraction: Float
         get() = when {
@@ -41,8 +42,35 @@ object PlaybackHistory {
             positionMs = prefs.getLong("$key.position", 0L),
             durationMs = prefs.getLong("$key.duration", 0L),
             completed = prefs.getBoolean("$key.completed", false),
-            updatedAt = timestamp
+            updatedAt = timestamp,
+            name = prefs.getString("$key.name", null).orEmpty(),
         )
+    }
+
+    /** Every saved position of one torrent, by file id. */
+    fun forTorrent(context: Context, hash: String): Map<Int, PlaybackProgress> =
+        all(context)[hash.lowercase()].orEmpty()
+
+    /** Saved positions of all torrents, by lowercase hash and then file id. */
+    fun all(context: Context): Map<String, Map<Int, PlaybackProgress>> {
+        val values = preferences(context).all
+        val result = HashMap<String, HashMap<Int, PlaybackProgress>>()
+        for ((name, value) in values) {
+            if (!name.endsWith(".updated")) continue
+            val key = name.removeSuffix(".updated")
+            val hash = key.substringBefore(':', "")
+            val id = key.substringAfter(':', "").toIntOrNull() ?: continue
+            val updated = value as? Long ?: continue
+            if (hash.isEmpty() || updated == 0L) continue
+            result.getOrPut(hash.lowercase()) { HashMap() }[id] = PlaybackProgress(
+                positionMs = values["$key.position"] as? Long ?: 0L,
+                durationMs = values["$key.duration"] as? Long ?: 0L,
+                completed = values["$key.completed"] as? Boolean ?: false,
+                updatedAt = updated,
+                name = values["$key.name"] as? String ?: "",
+            )
+        }
+        return result
     }
 
     fun clear(context: Context, hash: String) {
@@ -79,9 +107,11 @@ object PlaybackHistory {
         key: String,
         positionMs: Long,
         durationMs: Long,
-        completed: Boolean
+        completed: Boolean,
+        name: String = "",
     ) {
         preferences(context).edit {
+            if (name.isNotBlank()) putString("$key.name", name)
             putLong("$key.position", positionMs.coerceAtLeast(0L))
             putLong("$key.duration", durationMs.coerceAtLeast(0L))
             putBoolean("$key.completed", completed)
