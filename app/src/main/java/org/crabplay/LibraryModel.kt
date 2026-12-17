@@ -2,6 +2,7 @@ package org.crabplay
 
 import android.app.Application
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -27,7 +28,9 @@ import org.crabplay.server.Accounts
 import org.crabplay.server.CrabService
 import org.crabplay.server.ServerState
 import org.crabplay.server.localPorts
+import org.crabplay.ui.FocusAccent
 import org.crabplay.updates.ModuleKind
+import org.crabplay.updates.UpdateStore
 import org.crabplay.updates.installedModule
 import java.io.IOException
 
@@ -43,6 +46,11 @@ data class ImportDraft(
 
 class LibraryModel(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences("preferences", Context.MODE_PRIVATE)
+    private val updatePrefs = application.getSharedPreferences("updates", Context.MODE_PRIVATE)
+    private val updateStore = UpdateStore(application)
+    private val updateListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        viewModelScope.launch { refreshUpdates() }
+    }
     private var operation: Job? = null
     private var connection: Job? = null
 
@@ -103,7 +111,13 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         private set
     var theme by mutableStateOf(prefs.getString("theme", "dark") ?: "dark")
         private set
+    var focusColor by mutableStateOf(prefs.getString("focusColor", FocusAccent.Cyan.id) ?: FocusAccent.Cyan.id)
+        private set
     var showCovers by mutableStateOf(prefs.getBoolean("covers", true))
+        private set
+    var appUpdate by mutableStateOf<String?>(null)
+        private set
+    var serverUpdate by mutableStateOf<String?>(null)
         private set
     var playerChoice by mutableStateOf(
         savedPlayer()
@@ -111,6 +125,8 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         private set
 
     init {
+        updatePrefs.registerOnSharedPreferenceChangeListener(updateListener)
+        refreshUpdates()
         if (localInstalled) {
             prefs.edit {
                 putBoolean("installed", true)
@@ -152,6 +168,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         if (page == Page.Files || page == Page.Edit) {
             page = Page.Library
         }
+        refreshUpdates()
     }
 
     fun useLocal() {
@@ -233,6 +250,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                 torrents = items
                 api = client
                 connecting = false
+                refreshUpdates()
                 try {
                     settings = client.settings()
                 } catch (_: IOException) {
@@ -316,6 +334,11 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     fun chooseTheme(value: String) {
         theme = value
         prefs.edit { putString("theme", value) }
+    }
+
+    fun chooseFocusColor(value: String) {
+        focusColor = FocusAccent.fromId(value).id
+        prefs.edit { putString("focusColor", focusColor) }
     }
 
     fun setCovers(value: Boolean) {
@@ -412,7 +435,10 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         val app = getApplication<Application>()
         val server = app.installedModule(ModuleKind.SERVER)
         val probe = app.installedModule(ModuleKind.PROBE)
-        if (server == serverModule && probe == probeModule) return
+        if (server == serverModule && probe == probeModule) {
+            refreshUpdates()
+            return
+        }
 
         val newServer = server != serverModule
         val newProbe = probe != null && probeModule == null
@@ -430,6 +456,30 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             disconnect(0)
             CrabService.start(app, restart = true)
         }
+        refreshUpdates()
+    }
+
+    fun refreshUpdates() {
+        val catalog = updateStore.catalog
+        val clientRelease = catalog.releases[ModuleKind.CLIENT]
+        appUpdate = clientRelease
+            ?.takeIf { it.versionCode > BuildConfig.VERSION_CODE }
+            ?.versionName
+        val serverRelease = catalog.releases[ModuleKind.SERVER]
+        val localServer = serverModule
+        serverUpdate = when {
+            serverRelease == null -> null
+            remote.isEmpty() && localServer != null ->
+                serverRelease.versionName.takeIf { serverRelease.versionCode > localServer.versionCode }
+            remote.isNotEmpty() && version.isNotBlank() ->
+                serverRelease.versionName.takeIf { isNewerVersion(version, serverRelease.versionName) }
+            else -> null
+        }
+    }
+
+    override fun onCleared() {
+        updatePrefs.unregisterOnSharedPreferenceChangeListener(updateListener)
+        super.onCleared()
     }
 
     fun removeServer() = localOperation {

@@ -185,7 +185,7 @@ fun CrabPlay(model: LibraryModel) {
         val hasFilters = searching || model.category != null || model.query.isNotEmpty()
         BackHandler(page != Page.Library || hasFilters) { back() }
 
-        PlayTheme(wide = wide, theme = model.theme, isTv = isTv) {
+        PlayTheme(wide = wide, theme = model.theme, isTv = isTv, focusColor = model.focusColor) {
             val player = rememberPlayerController(model)
             val inputModeManager = LocalInputModeManager.current
             LaunchedEffect(client) { player.cancel() }
@@ -646,6 +646,7 @@ private fun PhoneBottomBar(
                 selected = model.page in listOf(Page.Preferences, Page.Diagnostics, Page.Updates),
                 onClick = { onSelect(Page.Preferences) },
                 modifier = Modifier.weight(1f),
+                dotColor = if (model.appUpdate != null || model.serverUpdate != null) Accent else null,
             ) {
                 Icon(Icons.Default.Settings, null, Modifier.size(23.dp))
             }
@@ -806,6 +807,9 @@ private fun RailVersionCard(
         model.connecting -> "…"
         else -> "—"
     }
+    val appUpdate = model.appUpdate?.let(::formatVersionTag)
+    val serverUpdate = model.serverUpdate?.let(::formatVersionTag)
+    val hasUpdate = appUpdate != null || serverUpdate != null
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -815,7 +819,11 @@ private fun RailVersionCard(
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(
                     1.dp,
-                    if (selected) colors.primary.copy(alpha = 0.5f) else Hairline.copy(alpha = 0.7f),
+                    when {
+                        selected -> colors.primary.copy(alpha = 0.55f)
+                        hasUpdate -> Accent.copy(alpha = 0.6f)
+                        else -> Hairline.copy(alpha = 0.7f)
+                    },
                 ),
                 role = if (selected) FocusRole.Selected else FocusRole.Surface,
                 onClick = onClick,
@@ -823,14 +831,24 @@ private fun RailVersionCard(
             .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
-                text = stringResource(R.string.version_app_label),
-                color = Soft,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.version_app_label),
+                    modifier = Modifier.weight(1f),
+                    color = Soft,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (appUpdate != null) {
+                    UpdateDot()
+                }
+            }
             Text(
                 text = appVersion,
                 color = if (selected) colors.onPrimaryContainer else Ink,
@@ -839,21 +857,29 @@ private fun RailVersionCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (appUpdate != null) {
+                VersionUpdateBadge(appUpdate)
+            }
         }
         HorizontalDivider(thickness = 1.dp, color = Hairline.copy(alpha = 0.6f))
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
                 Text(
                     text = stringResource(R.string.server),
+                    modifier = Modifier.weight(1f),
                     color = Soft,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (serverUpdate != null) {
+                    UpdateDot()
+                }
             }
             Text(
                 text = serverVersion,
@@ -867,7 +893,43 @@ private fun RailVersionCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (serverUpdate != null) {
+                VersionUpdateBadge(serverUpdate)
+            }
         }
+    }
+}
+
+@Composable
+private fun UpdateDot() {
+    Box(
+        modifier = Modifier
+            .size(10.dp)
+            .clip(CircleShape)
+            .background(Accent.copy(alpha = 0.25f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(6.dp).clip(CircleShape).background(Accent))
+    }
+}
+
+@Composable
+private fun VersionUpdateBadge(version: String) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .clip(PillShape)
+            .background(colors.primaryContainer)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = "↑ $version",
+            color = colors.onPrimaryContainer,
+            style = MaterialTheme.typography.labelSmall.merge(TabularStyle),
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

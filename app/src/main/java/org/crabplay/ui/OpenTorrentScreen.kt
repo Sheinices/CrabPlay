@@ -182,7 +182,7 @@ internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, fi
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = isTv || maxWidth >= 600.dp
         val shortLandscape = maxHeight < 430.dp
-        PlayTheme(wide = wide, theme = "dark", isTv = isTv) {
+        PlayTheme(wide = wide, theme = "dark", isTv = isTv, focusColor = model.focusColor) {
             ModuleInstaller(model)
             if (choice == "ask") {
                 Box(Modifier.fillMaxSize().background(BufferCanvas))

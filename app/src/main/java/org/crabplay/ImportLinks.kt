@@ -55,3 +55,30 @@ fun guessCategory(name: String?): String = when {
     movieMarkers.containsMatchIn(name) -> "movie"
     else -> ""
 }
+
+private val semverPattern = Regex("""^(\d+(?:\.\d+)*)(?:-([0-9A-Za-z.-]+))?""")
+
+/** Compares numeric version tags like "CrabServer 0.2.0" and "0.2.1". Returns false if unparseable. */
+fun isNewerVersion(current: String, candidate: String): Boolean {
+    fun parse(raw: String): Pair<List<Long>, String?>? {
+        val cleaned = raw.trim()
+            .removePrefix("CrabServer").trim()
+            .removePrefix("v").removePrefix("V")
+            .substringBefore('+')
+            .trim()
+        val match = semverPattern.find(cleaned) ?: return null
+        val nums = match.groupValues[1].split('.').map { it.toLongOrNull() ?: return null }
+        val pre = match.groupValues[2].ifBlank { null }
+        return nums to pre
+    }
+    val cur = parse(current) ?: return false
+    val cand = parse(candidate) ?: return false
+    val count = maxOf(cur.first.size, cand.first.size)
+    for (i in 0 until count) {
+        val a = cur.first.getOrElse(i) { 0L }
+        val b = cand.first.getOrElse(i) { 0L }
+        if (b != a) return b > a
+    }
+    // Equal core version: a stable release beats a prerelease, not vice versa.
+    return cur.second != null && cand.second == null
+}

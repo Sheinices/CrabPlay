@@ -272,11 +272,24 @@ fun Preferences(
                 icon = { Glyph(R.drawable.player_chart) },
             )
             GroupDivider(inset = 12.dp)
+            val availableUpdate = model.appUpdate ?: model.serverUpdate
             SettingRow(
                 label = stringResource(R.string.page_updates),
                 subtitle = stringResource(R.string.updates_subtitle),
                 onClick = { onOpenSubPage(Page.Updates) },
                 icon = { Icon(Icons.Default.Refresh, null, Modifier.size(20.dp)) },
+                badge = if (availableUpdate != null) {
+                    {
+                        StatusPill(
+                            text = "↑ ${formatVersionTag(availableUpdate)}",
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            dotColor = Accent,
+                        )
+                    }
+                } else {
+                    null
+                },
             )
         }
 

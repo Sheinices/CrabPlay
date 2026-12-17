@@ -1,7 +1,9 @@
 package org.crabplay.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import org.crabplay.isNewerVersion
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,6 +16,26 @@ class VersionTagTest {
         assertEquals("v0.2.0-rc1", formatVersionTag("CrabServer V0.2.0-rc1"))
         assertEquals("dev", formatVersionTag("CrabServer dev"))
         assertEquals("—", formatVersionTag("   "))
+    }
+
+    @Test
+    fun comparesNumericVersionsForServerUpdates() {
+        assertTrue(isNewerVersion("CrabServer 0.2.0", "0.2.1"))
+        assertTrue(isNewerVersion("CrabServer 0.2.0", "0.10.0"))
+        assertTrue(isNewerVersion("CrabServer 0.2.0-rc1", "0.2.0"))
+        assertFalse(isNewerVersion("CrabServer 0.2.0", "0.2.0"))
+        assertFalse(isNewerVersion("CrabServer 0.10.0", "0.2.0"))
+        assertFalse(isNewerVersion("CrabServer 0.2.0", "0.2.0-rc1"))
+        assertFalse(isNewerVersion("CrabServer dev", "0.2.0"))
+    }
+
+    @Test
+    fun resolvesFocusColorPresetsWithCyanDefaultAndPreservedCoral() {
+        assertEquals(FocusAccent.Cyan, FocusAccent.fromId("unknown"))
+        assertEquals(FocusAccent.Coral, FocusAccent.fromId("coral"))
+        assertEquals(FocusAccent.Mint, FocusAccent.fromId("mint"))
+        assertEquals(FocusAccent.Violet, FocusAccent.fromId("violet"))
+        assertEquals(FocusAccent.White, FocusAccent.fromId("white"))
     }
 
     @OptIn(ExperimentalFoundationApi::class)
