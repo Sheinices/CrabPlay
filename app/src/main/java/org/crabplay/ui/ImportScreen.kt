@@ -246,7 +246,7 @@ private fun ImportSource(model: LibraryModel, enabled: Boolean, pickFile: () -> 
         OutlinedTextField(
             value = draft.link,
             onValueChange = { model.draft = model.draft.copy(link = it) },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().dpadTextField(draft.link.isEmpty()),
             label = { Text(stringResource(R.string.link)) },
             placeholder = { Text(stringResource(R.string.link_hint)) },
             trailingIcon = {
@@ -260,6 +260,7 @@ private fun ImportSource(model: LibraryModel, enabled: Boolean, pickFile: () -> 
             },
             enabled = enabled,
             shape = Corners,
+            colors = appTextFieldColors(),
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
         )
@@ -345,10 +346,11 @@ private fun MetadataFields(model: LibraryModel, enabled: Boolean) {
     OutlinedTextField(
         value = draft.title,
         onValueChange = { model.draft = model.draft.copy(title = it) },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().dpadTextField(draft.title.isEmpty()),
         enabled = enabled,
         label = { Text(stringResource(R.string.name)) },
         shape = Corners,
+        colors = appTextFieldColors(),
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
     )
@@ -394,10 +396,11 @@ private fun MetadataFields(model: LibraryModel, enabled: Boolean) {
     OutlinedTextField(
         value = draft.category,
         onValueChange = { model.draft = model.draft.copy(category = it) },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().dpadTextField(draft.category.isEmpty()),
         enabled = enabled,
         label = { Text(stringResource(R.string.category)) },
         shape = Corners,
+        colors = appTextFieldColors(),
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
     )
@@ -410,10 +413,11 @@ private fun MetadataFields(model: LibraryModel, enabled: Boolean) {
         OutlinedTextField(
             value = draft.poster,
             onValueChange = { model.draft = model.draft.copy(poster = it) },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).dpadTextField(draft.poster.isEmpty()),
             enabled = enabled,
             label = { Text(stringResource(R.string.poster)) },
             shape = Corners,
+            colors = appTextFieldColors(),
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
         )
@@ -511,12 +515,13 @@ private fun SearchDialog(
                         query = it
                         submitted = ""
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().dpadTextField(query.isEmpty()),
                     label = { Text(stringResource(R.string.search)) },
                     placeholder = { Text(stringResource(R.string.import_query), maxLines = 1) },
                     singleLine = true,
                     isError = tooLong,
                     shape = Corners,
+                    colors = appTextFieldColors(),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { search() }),
                     trailingIcon = {

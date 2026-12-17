@@ -125,7 +125,7 @@ internal fun PlayerPicker(
     var selectedByUser by remember { mutableStateOf(false) }
     LaunchedEffect(ready, selectedByUser) {
         if (ready && selectedByUser && !preference) {
-            confirm.requestFocus()
+            runCatching { confirm.requestFocus() }
             selectedByUser = false
         }
     }
@@ -142,7 +142,7 @@ internal fun PlayerPicker(
                 if (model.api?.authenticated == true) {
                     Caption(stringResource(R.string.player_password), Modifier.padding(bottom = 6.dp))
                 }
-                LaunchedEffect(Unit) { start.requestFocus() }
+                LaunchedEffect(Unit) { runCatching { start.requestFocus() } }
                 for (option in options) {
                     val current = selected == option.id
                     ListButton(

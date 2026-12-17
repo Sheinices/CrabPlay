@@ -15,9 +15,14 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,18 +51,24 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwitchColors
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -65,12 +76,31 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -82,6 +112,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import org.crabplay.R
 
 val Accent: Color
@@ -117,6 +148,46 @@ val OnDangerContainer: Color
 
 val LocalWide = staticCompositionLocalOf { false }
 val LocalIsTv = staticCompositionLocalOf { false }
+val LocalPageInitialFocus = staticCompositionLocalOf<FocusRequester?> { null }
+
+/** Requests focus and returns true only when a focusable node actually took focus. */
+fun FocusRequester.tryFocus(): Boolean =
+    runCatching { requestFocus(FocusDirection.Enter) }.getOrDefault(false)
+
+@Immutable
+data class FocusPalette(
+    val ring: Color,
+    val innerSheen: Color,
+    val surfaceFill: Color,
+    val primaryFill: Color,
+    val primaryGap: Color,
+    val selectedFill: Color,
+    val dangerFill: Color,
+)
+
+private val darkFocusPalette = FocusPalette(
+    ring = Color(0xFFFF8A54),
+    innerSheen = Color.White.copy(alpha = 0.24f),
+    surfaceFill = Color(0xFF283447),
+    primaryFill = Color(0xFFFF8045),
+    primaryGap = Color(0xFF0D1016),
+    selectedFill = Color(0xFF4F2B1D),
+    dangerFill = Color(0xFF542323),
+)
+
+private val lightFocusPalette = FocusPalette(
+    ring = Color(0xFFD64606),
+    innerSheen = Color.White.copy(alpha = 0.72f),
+    surfaceFill = Color(0xFFE4ECF7),
+    primaryFill = Color(0xFFB53B05),
+    primaryGap = Color(0xFFFAFBFD),
+    selectedFill = Color(0xFFFFD3BD),
+    dangerFill = Color(0xFFFBCBCA),
+)
+
+val LocalFocusPalette = staticCompositionLocalOf { darkFocusPalette }
+
+enum class FocusRole { Surface, Primary, Selected, Danger }
 
 val Corners = RoundedCornerShape(14.dp)
 val CardCorners = RoundedCornerShape(16.dp)
@@ -242,6 +313,47 @@ private fun appTypography(isTv: Boolean): Typography {
     )
 }
 
+/**
+ * Keeps generous breathing room above and below the focused item during D-pad and keyboard
+ * navigation so headers and preceding items stay visible as the user moves up and down.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+internal val ComfortableBringIntoViewSpec = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(
+        offset: Float,
+        size: Float,
+        containerSize: Float,
+    ): Float {
+        val trailingEdge = offset + size
+        val leadingMargin = containerSize * 0.30f
+        val trailingMargin = containerSize * 0.20f
+        val targetTop = leadingMargin.coerceAtMost((containerSize - size).coerceAtLeast(0f))
+        val targetBottom = (containerSize - trailingMargin).coerceAtLeast(size)
+        return when {
+            size >= containerSize -> offset
+            offset < targetTop -> offset - targetTop
+            trailingEdge > targetBottom -> trailingEdge - targetBottom
+            else -> 0f
+        }
+    }
+}
+
+/** Lets D-pad and arrow Up/Down always leave single-line text fields on remotes and keyboards. */
+fun Modifier.dpadTextField(empty: Boolean = false): Modifier = composed {
+    val focusManager = LocalFocusManager.current
+    onPreviewKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        when (event.key) {
+            Key.DirectionUp -> focusManager.moveFocus(FocusDirection.Up)
+            Key.DirectionDown -> focusManager.moveFocus(FocusDirection.Down)
+            Key.DirectionLeft -> if (empty) focusManager.moveFocus(FocusDirection.Left) else false
+            Key.DirectionRight -> if (empty) focusManager.moveFocus(FocusDirection.Right) else false
+            else -> false
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PlayTheme(
     wide: Boolean,
@@ -271,10 +383,226 @@ fun PlayTheme(
         CompositionLocalProvider(
             LocalWide provides wide,
             LocalIsTv provides isTv,
+            LocalFocusPalette provides if (dark) darkFocusPalette else lightFocusPalette,
+            LocalBringIntoViewSpec provides ComfortableBringIntoViewSpec,
             LocalContentColor provides colors.onSurface,
             content = content,
         )
     }
+}
+
+private fun DrawScope.drawInsetOutline(
+    shape: Shape,
+    inset: Float,
+    strokeWidth: Float,
+    color: Color? = null,
+    brush: Brush? = null,
+) {
+    val width = size.width - inset * 2f
+    val height = size.height - inset * 2f
+    if (width <= 0f || height <= 0f) return
+    val style = Stroke(width = strokeWidth)
+    val topLeft = Offset(inset, inset)
+    val rectSize = Size(width, height)
+    when (val outline = shape.createOutline(size, layoutDirection, this)) {
+        is Outline.Rounded -> {
+            val rr = outline.roundRect
+            val uniform = rr.topLeftCornerRadius == rr.topRightCornerRadius &&
+                rr.topLeftCornerRadius == rr.bottomLeftCornerRadius &&
+                rr.topLeftCornerRadius == rr.bottomRightCornerRadius
+            if (uniform) {
+                val radius = CornerRadius(
+                    (rr.topLeftCornerRadius.x - inset).coerceAtLeast(0f),
+                    (rr.topLeftCornerRadius.y - inset).coerceAtLeast(0f),
+                )
+                if (brush != null) {
+                    drawRoundRect(brush = brush, topLeft = topLeft, size = rectSize, cornerRadius = radius, style = style)
+                } else if (color != null) {
+                    drawRoundRect(color = color, topLeft = topLeft, size = rectSize, cornerRadius = radius, style = style)
+                }
+            } else {
+                fun shrink(c: CornerRadius) = CornerRadius(
+                    (c.x - inset).coerceAtLeast(0f),
+                    (c.y - inset).coerceAtLeast(0f),
+                )
+                val path = Path().apply {
+                    addRoundRect(
+                        RoundRect(
+                            left = inset,
+                            top = inset,
+                            right = size.width - inset,
+                            bottom = size.height - inset,
+                            topLeftCornerRadius = shrink(rr.topLeftCornerRadius),
+                            topRightCornerRadius = shrink(rr.topRightCornerRadius),
+                            bottomRightCornerRadius = shrink(rr.bottomRightCornerRadius),
+                            bottomLeftCornerRadius = shrink(rr.bottomLeftCornerRadius),
+                        ),
+                    )
+                }
+                if (brush != null) {
+                    drawPath(path = path, brush = brush, style = style)
+                } else if (color != null) {
+                    drawPath(path = path, color = color, style = style)
+                }
+            }
+        }
+        is Outline.Rectangle -> {
+            if (brush != null) {
+                drawRect(brush = brush, topLeft = topLeft, size = rectSize, style = style)
+            } else if (color != null) {
+                drawRect(color = color, topLeft = topLeft, size = rectSize, style = style)
+            }
+        }
+        is Outline.Generic -> {
+            if (brush != null) {
+                drawOutline(outline = outline, brush = brush, style = style)
+            } else if (color != null) {
+                drawOutline(outline = outline, color = color, style = style)
+            }
+        }
+    }
+}
+
+/**
+ * Draws a dual-layer focus frame strictly inside the element bounds so parent clipping
+ * (SurfaceGroup, Form scroll, LazyColumn, SegmentedRow) can never slice off its edges.
+ */
+fun Modifier.drawFocusRing(
+    focused: Boolean,
+    shape: Shape,
+    role: FocusRole = FocusRole.Surface,
+    border: BorderStroke? = null,
+): Modifier = composed {
+    val colors = MaterialTheme.colorScheme
+    val palette = LocalFocusPalette.current
+    val isTv = LocalIsTv.current
+    val outerWidth = if (isTv) 2.5.dp else 2.dp
+    val innerWidth = if (role == FocusRole.Primary) 1.5.dp else 1.dp
+    val outerColor = when (role) {
+        FocusRole.Primary -> colors.onSurface
+        FocusRole.Danger -> colors.error
+        FocusRole.Selected -> colors.onSurface
+        FocusRole.Surface -> palette.ring
+    }
+    val innerColor = when (role) {
+        FocusRole.Primary -> palette.primaryGap
+        FocusRole.Selected -> palette.ring
+        FocusRole.Danger, FocusRole.Surface -> palette.innerSheen
+    }
+    val progress by animateFloatAsState(
+        targetValue = if (focused) 1f else 0f,
+        animationSpec = tween(140, easing = FastOutSlowInEasing),
+        label = "focusRing",
+    )
+    this.drawWithContent {
+        drawContent()
+        if (border != null && progress < 0.99f) {
+            val widthPx = border.width.toPx()
+            drawInsetOutline(
+                shape = shape,
+                inset = widthPx / 2f,
+                strokeWidth = widthPx,
+                brush = border.brush,
+            )
+        }
+        if (progress > 0.01f) {
+            val outerPx = outerWidth.toPx()
+            val innerPx = innerWidth.toPx()
+            drawInsetOutline(
+                shape = shape,
+                inset = outerPx / 2f,
+                strokeWidth = outerPx,
+                color = outerColor.copy(alpha = outerColor.alpha * progress),
+            )
+            drawInsetOutline(
+                shape = shape,
+                inset = outerPx + innerPx / 2f,
+                strokeWidth = innerPx,
+                color = innerColor.copy(alpha = innerColor.alpha * progress),
+            )
+        }
+    }
+}
+
+fun Modifier.focusableRow(
+    focused: Boolean,
+    onFocusChange: (Boolean) -> Unit,
+    fill: Color = Color.Transparent,
+    shape: Shape = RoundedCornerShape(12.dp),
+    border: BorderStroke? = null,
+    role: FocusRole = FocusRole.Surface,
+): Modifier = composed {
+    val palette = LocalFocusPalette.current
+    val targetFill = when {
+        !focused -> fill
+        role == FocusRole.Primary -> palette.primaryFill
+        role == FocusRole.Danger -> palette.dangerFill
+        role == FocusRole.Selected -> palette.selectedFill
+        else -> palette.surfaceFill
+    }
+    val animatedFill by animateColorAsState(
+        targetValue = targetFill,
+        animationSpec = tween(140, easing = FastOutSlowInEasing),
+        label = "focusableRowFill",
+    )
+    this
+        .onFocusChanged {
+            val now = it.isFocused
+            if (focused != now) onFocusChange(now)
+        }
+        .clip(shape)
+        .background(animatedFill, shape)
+        .drawFocusRing(focused = focused, shape = shape, role = role, border = border)
+}
+
+fun Modifier.focusableCard(
+    shape: Shape = CardCorners,
+    fill: Color? = null,
+): Modifier = composed {
+    var focused by remember { mutableStateOf(false) }
+    val baseFill = fill ?: CardSurface
+    this
+        .focusableRow(
+            focused = focused,
+            onFocusChange = { focused = it },
+            fill = baseFill,
+            shape = shape,
+            border = BorderStroke(1.dp, Hairline.copy(alpha = 0.75f)),
+        )
+        .focusable()
+}
+
+@Composable
+fun appTextFieldColors(): TextFieldColors {
+    val colors = MaterialTheme.colorScheme
+    val palette = LocalFocusPalette.current
+    return OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = palette.surfaceFill,
+        unfocusedContainerColor = colors.surfaceContainer.copy(alpha = 0.45f),
+        disabledContainerColor = colors.surfaceContainer.copy(alpha = 0.25f),
+        errorContainerColor = colors.errorContainer.copy(alpha = 0.35f),
+        focusedBorderColor = palette.ring,
+        unfocusedBorderColor = colors.outlineVariant,
+        disabledBorderColor = colors.outlineVariant.copy(alpha = 0.5f),
+        errorBorderColor = colors.error,
+        focusedLabelColor = palette.ring,
+        unfocusedLabelColor = colors.onSurfaceVariant,
+        errorLabelColor = colors.error,
+        cursorColor = palette.ring,
+    )
+}
+
+@Composable
+fun appSwitchColors(focused: Boolean): SwitchColors {
+    val colors = MaterialTheme.colorScheme
+    return SwitchDefaults.colors(
+        checkedThumbColor = colors.onPrimary,
+        checkedTrackColor = colors.primary,
+        checkedBorderColor = colors.primary,
+        uncheckedThumbColor = if (focused) colors.onSurface else colors.onSurfaceVariant,
+        uncheckedTrackColor = colors.surfaceContainer,
+        uncheckedBorderColor = if (focused) colors.onSurfaceVariant else colors.outline,
+    )
 }
 
 fun Modifier.pressable(
@@ -282,53 +610,30 @@ fun Modifier.pressable(
     enabled: Boolean = true,
     shape: Shape = Corners,
     border: BorderStroke? = null,
-    scaleOnFocus: Boolean = false,
+    role: FocusRole? = null,
+    onFocusChange: ((Boolean) -> Unit)? = null,
     onClick: () -> Unit,
 ): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
-    val isTv = LocalIsTv.current
-    val isPrimary = fill == colors.primary
-    val isDanger = fill == colors.errorContainer
-    val targetFill = when {
-        !focused -> fill
-        isPrimary -> colors.onPrimaryContainer
-        isDanger -> colors.errorContainer
-        fill == colors.primaryContainer -> colors.primaryContainer
-        fill == Color.Transparent -> colors.surfaceContainer
-        else -> colors.surfaceContainerHigh
+    val resolvedRole = role ?: when (fill) {
+        colors.primary -> FocusRole.Primary
+        colors.errorContainer -> FocusRole.Danger
+        colors.primaryContainer -> FocusRole.Selected
+        else -> FocusRole.Surface
     }
-    val animatedFill by animateColorAsState(
-        targetValue = targetFill,
-        animationSpec = tween(150, easing = FastOutSlowInEasing),
-        label = "pressableFill",
-    )
-    val scale by animateFloatAsState(
-        targetValue = if (focused && (isTv || scaleOnFocus)) 1.02f else 1f,
-        animationSpec = tween(150, easing = FastOutSlowInEasing),
-        label = "pressableScale",
-    )
-    val focusRingColor = when {
-        isPrimary -> colors.onSurface
-        isDanger -> colors.error
-        else -> colors.primary
-    }
-    val focusBorderWidth = if (isTv) 2.5.dp else 2.dp
     this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
         .alpha(if (enabled) 1f else 0.45f)
-        .onFocusChanged { focused = it.isFocused }
-        .clip(shape)
-        .background(animatedFill, shape)
-        .then(
-            when {
-                focused -> Modifier.border(focusBorderWidth, focusRingColor, shape)
-                border != null -> Modifier.border(border, shape)
-                else -> Modifier
-            }
+        .focusableRow(
+            focused = focused,
+            onFocusChange = {
+                focused = it
+                onFocusChange?.invoke(it)
+            },
+            fill = fill,
+            shape = shape,
+            border = border,
+            role = resolvedRole,
         )
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
 }
@@ -363,11 +668,16 @@ fun Action(
         !primary -> BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.65f))
         else -> null
     }
+    val role = when {
+        primary -> FocusRole.Primary
+        danger -> FocusRole.Danger
+        else -> FocusRole.Surface
+    }
     val minHeight = if (compact) 42.dp else if (LocalIsTv.current) 52.dp else 48.dp
     Row(
         modifier
             .heightIn(min = minHeight)
-            .pressable(fill = fill, enabled = enabled, border = border, scaleOnFocus = primary, onClick = onClick)
+            .pressable(fill = fill, enabled = enabled, border = border, role = role, onClick = onClick)
             .padding(
                 horizontal = if (compact) 14.dp else 18.dp,
                 vertical = if (compact) 8.dp else 11.dp,
@@ -400,12 +710,22 @@ fun Tool(
     active: Boolean = false,
     tint: Color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else LocalContentColor.current,
 ) {
+    var focused by remember { mutableStateOf(false) }
     val fill = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+    val iconTint = if (focused && !active) Ink else tint
     Box(
-        modifier.size(44.dp).pressable(fill = fill, shape = CircleShape, onClick = onClick),
+        modifier
+            .size(44.dp)
+            .pressable(
+                fill = fill,
+                shape = CircleShape,
+                role = if (active) FocusRole.Selected else FocusRole.Surface,
+                onFocusChange = { focused = it },
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, label, Modifier.size(22.dp), tint = tint)
+        Icon(icon, label, Modifier.size(22.dp), tint = iconTint)
     }
 }
 
@@ -418,12 +738,22 @@ fun Tool(
     active: Boolean = false,
     tint: Color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else LocalContentColor.current,
 ) {
+    var focused by remember { mutableStateOf(false) }
     val fill = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+    val iconTint = if (focused && !active) Ink else tint
     Box(
-        modifier.size(44.dp).pressable(fill = fill, shape = CircleShape, onClick = onClick),
+        modifier
+            .size(44.dp)
+            .pressable(
+                fill = fill,
+                shape = CircleShape,
+                role = if (active) FocusRole.Selected else FocusRole.Surface,
+                onFocusChange = { focused = it },
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(icon), label, Modifier.size(22.dp), tint = tint)
+        Icon(painterResource(icon), label, Modifier.size(22.dp), tint = iconTint)
     }
 }
 
@@ -458,14 +788,25 @@ fun Caption(
 @Composable
 fun Form(content: @Composable ColumnScope.() -> Unit) {
     val isTv = LocalIsTv.current
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
     Column(
         Modifier
             .widthIn(max = if (isTv) 760.dp else 680.dp)
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            .focusProperties {
+                onExit = {
+                    if (requestedFocusDirection == FocusDirection.Up && scroll.value > 0) {
+                        scope.launch { scroll.animateScrollTo(0) }
+                        cancelFocusChange()
+                    }
+                }
+            }
+            .focusGroup()
+            .verticalScroll(scroll)
             .padding(
-                start = 2.dp,
-                end = 2.dp,
+                start = if (isTv) 8.dp else 4.dp,
+                end = if (isTv) 8.dp else 4.dp,
                 top = 10.dp,
                 bottom = if (isTv) 44.dp else 28.dp,
             ),
@@ -540,11 +881,28 @@ fun SettingRow(
     badge: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
+    val palette = LocalFocusPalette.current
+    var focused by remember { mutableStateOf(false) }
+    val iconBoxBg by animateColorAsState(
+        targetValue = if (focused) colors.primaryContainer else Control,
+        animationSpec = tween(140, easing = FastOutSlowInEasing),
+        label = "settingIconBg",
+    )
+    val iconFg by animateColorAsState(
+        targetValue = if (focused) colors.primary else colors.onSurfaceVariant,
+        animationSpec = tween(140, easing = FastOutSlowInEasing),
+        label = "settingIconFg",
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = if (LocalIsTv.current) 60.dp else 56.dp)
-            .pressable(enabled = enabled, shape = RoundedCornerShape(12.dp), onClick = onClick)
+            .pressable(
+                enabled = enabled,
+                shape = RoundedCornerShape(12.dp),
+                onFocusChange = { focused = it },
+                onClick = onClick,
+            )
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -554,10 +912,10 @@ fun SettingRow(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Control),
+                    .background(iconBoxBg),
                 contentAlignment = Alignment.Center,
             ) {
-                CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) {
+                CompositionLocalProvider(LocalContentColor provides iconFg) {
                     icon()
                 }
             }
@@ -580,7 +938,7 @@ fun SettingRow(
             Text(
                 text = trailingText,
                 style = MaterialTheme.typography.bodyMedium,
-                color = Soft,
+                color = if (focused) Ink else Soft,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -589,7 +947,7 @@ fun SettingRow(
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
-                tint = Soft,
+                tint = if (focused) palette.ring else Soft,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -607,6 +965,7 @@ fun ListButton(
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
+    var focused by remember { mutableStateOf(false) }
     Row(
         modifier
             .fillMaxWidth()
@@ -614,6 +973,9 @@ fun ListButton(
             .semantics { this.selected = selected }
             .pressable(
                 fill = if (selected) colors.primaryContainer else Color.Transparent,
+                shape = RoundedCornerShape(12.dp),
+                role = if (selected) FocusRole.Selected else FocusRole.Surface,
+                onFocusChange = { focused = it },
                 onClick = onClick,
             )
             .padding(horizontal = 14.dp, vertical = if (compact) 6.dp else 10.dp),
@@ -621,7 +983,7 @@ fun ListButton(
         horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
         val color = if (selected) colors.onPrimaryContainer else Ink
-        val iconColor = if (selected) colors.primary else Soft
+        val iconColor = if (selected || focused) colors.primary else Soft
         CompositionLocalProvider(LocalContentColor provides iconColor) {
             icon()
         }
@@ -630,7 +992,7 @@ fun ListButton(
             modifier = Modifier.weight(1f),
             color = color,
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -696,6 +1058,7 @@ fun SegmentedRow(
                         fill = if (selected) colors.primary else Color.Transparent,
                         enabled = enabled,
                         shape = RoundedCornerShape(10.dp),
+                        role = if (selected) FocusRole.Primary else FocusRole.Surface,
                         onClick = { onSelect(index) },
                     )
                     .padding(horizontal = 10.dp, vertical = 8.dp),

@@ -54,6 +54,8 @@ import org.crabplay.ui.SectionHeader
 import org.crabplay.ui.StatusPill
 import org.crabplay.ui.SurfaceGroup
 import org.crabplay.ui.ToggleOption
+import org.crabplay.ui.appTextFieldColors
+import org.crabplay.ui.dpadTextField
 import java.io.IOException
 
 @Composable
@@ -267,8 +269,9 @@ private fun AppUpdate(components: @Composable (UpdateCheck) -> Unit) {
                 status = 0
             },
             label = { Text(stringResource(R.string.updates_source)) },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().dpadTextField(address.isEmpty()),
             shape = Corners,
+            colors = appTextFieldColors(),
             singleLine = true,
             enabled = !busy,
             isError = invalid,

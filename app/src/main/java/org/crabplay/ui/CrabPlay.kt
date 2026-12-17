@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,8 +27,10 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -52,6 +55,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,6 +66,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -70,6 +75,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
@@ -80,6 +86,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import org.crabplay.BuildConfig
 import org.crabplay.ImportDraft
 import org.crabplay.LibraryModel
 import org.crabplay.Page
@@ -116,6 +124,9 @@ fun CrabPlay(model: LibraryModel) {
     }
 
     val menuFocus = remember { FocusRequester() }
+    val pageContentFocus = remember { FocusRequester() }
+    val pageInitialFocus = remember { FocusRequester() }
+    var contentFocusTrigger by remember { mutableIntStateOf(0) }
     var exit by remember { mutableStateOf(false) }
     var playlist by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
@@ -157,10 +168,12 @@ fun CrabPlay(model: LibraryModel) {
                 page == Page.Edit -> model.navigate(Page.Files)
                 returnToPrefs && page in listOf(Page.Updates, Page.Diagnostics) -> {
                     returnToPrefs = false
+                    contentFocusTrigger++
                     model.navigate(Page.Preferences)
                 }
                 page != Page.Library -> {
                     returnToPrefs = false
+                    contentFocusTrigger++
                     model.navigate(Page.Library)
                 }
                 else -> {
@@ -174,6 +187,8 @@ fun CrabPlay(model: LibraryModel) {
 
         PlayTheme(wide = wide, theme = model.theme, isTv = isTv) {
             val player = rememberPlayerController(model)
+            val inputModeManager = LocalInputModeManager.current
+            LaunchedEffect(client) { player.cancel() }
             LaunchedEffect(model.autoPlay) {
                 val pending = model.autoPlay ?: return@LaunchedEffect
                 model.autoPlay = null
@@ -181,7 +196,23 @@ fun CrabPlay(model: LibraryModel) {
                     ?: model.torrents.firstOrNull { it.hash == pending }
                 if (item != null) player.playNext(item)
             }
-            CompositionLocalProvider(LocalPlayer provides player) {
+            // Move focus directly into newly opened pages when navigating with D-pad or keyboard.
+            LaunchedEffect(base, contentFocusTrigger) {
+                val keyboardNav = isTv || inputModeManager.inputMode == InputMode.Keyboard
+                if (!wide || !keyboardNav) return@LaunchedEffect
+                if (base == Page.Library || base == Page.Files) return@LaunchedEffect
+                delay(32)
+                if (!pageInitialFocus.tryFocus() && !pageContentFocus.tryFocus()) {
+                    delay(80)
+                    if (!pageInitialFocus.tryFocus()) {
+                        pageContentFocus.tryFocus()
+                    }
+                }
+            }
+            CompositionLocalProvider(
+                LocalPlayer provides player,
+                LocalPageInitialFocus provides pageInitialFocus,
+            ) {
                 val listState = rememberLazyListState()
                 val isPhonePrimary = !wide && base in listOf(Page.Library, Page.Server, Page.Preferences)
 
@@ -231,36 +262,57 @@ fun CrabPlay(model: LibraryModel) {
                                 onDismiss = { model.message = 0 },
                             )
                         }
-                        key(if (twoPane) "two-pane" else base) {
-                            when (base) {
-                                Page.Library, Page.Files -> if (twoPane) {
-                                    TwoPane(model, listState, searching, { searching = false }, pickFile, isTv)
-                                } else if (base == Page.Library) {
-                                    Library(
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .focusRequester(pageContentFocus)
+                                .focusGroup(),
+                            contentAlignment = Alignment.TopCenter,
+                        ) {
+                            key(if (twoPane) "two-pane" else base) {
+                                when (base) {
+                                    Page.Library, Page.Files -> if (twoPane) {
+                                        TwoPane(
+                                            model = model,
+                                            listState = listState,
+                                            searching = searching,
+                                            closeSearch = { searching = false },
+                                            pickFile = pickFile,
+                                            isTv = isTv,
+                                            focusTrigger = contentFocusTrigger,
+                                        )
+                                    } else if (base == Page.Library) {
+                                        Column(Modifier.fillMaxSize()) {
+                                            Library(
+                                                model = model,
+                                                list = listState,
+                                                searching = searching || model.query.isNotEmpty(),
+                                                closeSearch = { searching = false },
+                                                pickFile = pickFile,
+                                                isTv = isTv,
+                                                focusTrigger = contentFocusTrigger,
+                                            )
+                                        }
+                                    } else {
+                                        model.selected?.let { Files(model, it, isTv) }
+                                    }
+                                    Page.Add, Page.Edit -> ImportScreen(model, pickFile)
+                                    Page.Categories -> Categories(model)
+                                    Page.Server -> ServerScreen(model)
+                                    Page.Preferences -> Preferences(
                                         model = model,
-                                        list = listState,
-                                        searching = searching || model.query.isNotEmpty(),
-                                        closeSearch = { searching = false },
-                                        pickFile = pickFile,
-                                        isTv = isTv,
+                                        onOpenPlaylist = if (client != null) ({ playlist = true }) else null,
+                                        onOpenSubPage = { destination ->
+                                            returnToPrefs = true
+                                            contentFocusTrigger++
+                                            model.navigate(destination)
+                                        },
+                                        onExit = requestExit,
                                     )
-                                } else {
-                                    model.selected?.let { Files(model, it, isTv) }
+                                    Page.Updates -> UpdatesScreen { LocalComponents(model, it) }
+                                    Page.Diagnostics -> org.crabplay.diagnostics.DiagnosticsScreen(model)
                                 }
-                                Page.Add, Page.Edit -> ImportScreen(model, pickFile)
-                                Page.Categories -> Categories(model)
-                                Page.Server -> ServerScreen(model)
-                                Page.Preferences -> Preferences(
-                                    model = model,
-                                    onOpenPlaylist = if (client != null) ({ playlist = true }) else null,
-                                    onOpenSubPage = { destination ->
-                                        returnToPrefs = true
-                                        model.navigate(destination)
-                                    },
-                                    onExit = requestExit,
-                                )
-                                Page.Updates -> UpdatesScreen { LocalComponents(model, it) }
-                                Page.Diagnostics -> org.crabplay.diagnostics.DiagnosticsScreen(model)
                             }
                         }
                     }
@@ -285,6 +337,7 @@ fun CrabPlay(model: LibraryModel) {
                         NavRail(model = model, menuFocus = menuFocus) { destination ->
                             returnToPrefs = false
                             searching = false
+                            contentFocusTrigger++
                             model.navigate(destination)
                         }
                         VerticalDivider(thickness = 1.dp, color = Hairline.copy(alpha = 0.7f))
@@ -312,7 +365,10 @@ fun CrabPlay(model: LibraryModel) {
                 }
 
                 if (addSheet) {
-                    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                    val sheetState = rememberModalBottomSheetState(
+                        skipPartiallyExpanded = true,
+                        confirmValueChange = { !model.busy },
+                    )
                     ModalBottomSheet(
                         onDismissRequest = { model.navigate(Page.Library) },
                         sheetState = sheetState,
@@ -378,7 +434,9 @@ private fun TwoPane(
     closeSearch: () -> Unit,
     pickFile: () -> Unit,
     isTv: Boolean,
+    focusTrigger: Int = 0,
 ) {
+    var selectionId by remember { mutableIntStateOf(0) }
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.weight(0.42f).fillMaxHeight()) {
             Library(
@@ -389,6 +447,11 @@ private fun TwoPane(
                 pickFile = pickFile,
                 isTv = isTv,
                 twoPane = true,
+                focusTrigger = focusTrigger,
+                onSelect = { item ->
+                    selectionId++
+                    model.select(item)
+                },
             )
         }
         if (model.torrents.isNotEmpty()) {
@@ -400,7 +463,7 @@ private fun TwoPane(
             Box(Modifier.weight(0.58f).fillMaxHeight()) {
                 val selected = model.selected
                 if (selected != null) {
-                    key(selected.hash) { Files(model, selected, isTv) }
+                    key(selected.hash) { Files(model, selected, isTv, selectionId) }
                 } else {
                     EmptyPane(Modifier.fillMaxSize())
                 }
@@ -615,7 +678,11 @@ private fun BottomTab(
     Column(
         modifier = modifier
             .semantics { this.selected = selected }
-            .pressable(shape = RoundedCornerShape(12.dp), onClick = onClick)
+            .pressable(
+                shape = RoundedCornerShape(12.dp),
+                role = if (selected) FocusRole.Selected else FocusRole.Surface,
+                onClick = onClick,
+            )
             .padding(vertical = 4.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -661,7 +728,7 @@ private fun StatusIcon(tint: Color, dotColor: Color?, ring: Color, icon: @Compos
     }
 }
 
-/** Narrow navigation for TV and tablets. Labels stay visible, so icons never need guessing. */
+/** Narrow navigation for TV and tablets with app and server versions at the bottom. */
 @Composable
 private fun NavRail(
     model: LibraryModel,
@@ -669,40 +736,146 @@ private fun NavRail(
     go: (Page) -> Unit,
 ) {
     val page = model.page
+    val isTv = LocalIsTv.current
     Column(
         Modifier
-            .width(if (LocalIsTv.current) 96.dp else 88.dp)
+            .width(if (isTv) 128.dp else 116.dp)
             .fillMaxHeight()
             .background(Panel)
             .padding(horizontal = 8.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Mascot(Modifier.padding(bottom = 4.dp).size(54.dp, 36.dp))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            RailItem(
+                label = stringResource(R.string.library),
+                selected = page in listOf(Page.Library, Page.Files, Page.Edit, Page.Categories),
+                modifier = Modifier.focusRequester(menuFocus),
+                onClick = { go(Page.Library) },
+            ) { Glyph(R.drawable.round_view_list_24) }
+            RailItem(
+                label = stringResource(R.string.add),
+                selected = page == Page.Add,
+                onClick = { go(Page.Add) },
+            ) { Icon(Icons.Default.Add, null, Modifier.size(24.dp)) }
+            RailItem(
+                label = stringResource(R.string.server),
+                selected = page == Page.Server,
+                dotColor = serverDot(model),
+                onClick = { go(Page.Server) },
+            ) { Glyph(R.drawable.round_live_tv_24) }
+            RailItem(
+                label = stringResource(R.string.preferences),
+                selected = page in listOf(Page.Preferences, Page.Diagnostics),
+                onClick = { go(Page.Preferences) },
+            ) { Icon(Icons.Default.Settings, null, Modifier.size(23.dp)) }
+        }
+        RailVersionCard(
+            model = model,
+            selected = page == Page.Updates,
+            onClick = { go(Page.Updates) },
+        )
+    }
+}
+
+@Composable
+private fun RailVersionCard(
+    model: LibraryModel,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val ready = model.api != null && model.connectionError == 0
+    val dot = serverDot(model)
+    val appVersion = formatVersionTag(BuildConfig.VERSION_NAME)
+    val serverRaw = when {
+        model.version.isNotBlank() -> model.version
+        model.remote.isEmpty() -> model.serverModule?.versionName.orEmpty()
+        else -> ""
+    }
+    val serverVersion = when {
+        serverRaw.isNotBlank() -> formatVersionTag(serverRaw)
+        model.connecting -> "…"
+        else -> "—"
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { this.selected = selected }
+            .pressable(
+                fill = if (selected) colors.primaryContainer else CardSurface,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (selected) colors.primary.copy(alpha = 0.5f) else Hairline.copy(alpha = 0.7f),
+                ),
+                role = if (selected) FocusRole.Selected else FocusRole.Surface,
+                onClick = onClick,
+            )
+            .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Mascot(Modifier.padding(bottom = 10.dp).size(54.dp, 36.dp))
-        RailItem(
-            label = stringResource(R.string.library),
-            selected = page in listOf(Page.Library, Page.Files, Page.Edit, Page.Categories),
-            modifier = Modifier.focusRequester(menuFocus),
-            onClick = { go(Page.Library) },
-        ) { Glyph(R.drawable.round_view_list_24) }
-        RailItem(
-            label = stringResource(R.string.add),
-            selected = page == Page.Add,
-            onClick = { go(Page.Add) },
-        ) { Icon(Icons.Default.Add, null, Modifier.size(24.dp)) }
-        Spacer(Modifier.weight(1f))
-        RailItem(
-            label = stringResource(R.string.server),
-            selected = page == Page.Server,
-            dotColor = serverDot(model),
-            onClick = { go(Page.Server) },
-        ) { Glyph(R.drawable.round_live_tv_24) }
-        RailItem(
-            label = stringResource(R.string.preferences),
-            selected = page in listOf(Page.Preferences, Page.Diagnostics, Page.Updates),
-            onClick = { go(Page.Preferences) },
-        ) { Icon(Icons.Default.Settings, null, Modifier.size(23.dp)) }
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = stringResource(R.string.version_app_label),
+                color = Soft,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = appVersion,
+                color = if (selected) colors.onPrimaryContainer else Ink,
+                style = MaterialTheme.typography.labelMedium.merge(TabularStyle),
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        HorizontalDivider(thickness = 1.dp, color = Hairline.copy(alpha = 0.6f))
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
+                Text(
+                    text = stringResource(R.string.server),
+                    color = Soft,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                text = serverVersion,
+                color = when {
+                    selected -> colors.onPrimaryContainer
+                    ready -> Ink
+                    else -> Soft
+                },
+                style = MaterialTheme.typography.labelMedium.merge(TabularStyle),
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
+}
+
+internal fun formatVersionTag(raw: String): String {
+    val cleaned = raw.trim().removePrefix("CrabServer").trim()
+    if (cleaned.isEmpty()) return "—"
+    val stripped = cleaned.removePrefix("v").removePrefix("V")
+    return if (stripped.firstOrNull()?.isDigit() == true) "v$stripped" else cleaned
 }
 
 @Composable
@@ -715,29 +888,48 @@ private fun RailItem(
     icon: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val palette = LocalFocusPalette.current
+    var focused by remember { mutableStateOf(false) }
+    val ringBg = when {
+        focused && selected -> palette.selectedFill
+        focused -> palette.surfaceFill
+        selected -> colors.primaryContainer
+        else -> Panel
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
             .semantics { this.selected = selected }
-            .pressable(shape = RoundedCornerShape(14.dp), onClick = onClick)
-            .padding(vertical = 6.dp),
+            .pressable(
+                fill = if (selected) colors.primaryContainer else Color.Transparent,
+                shape = RoundedCornerShape(12.dp),
+                role = if (selected) FocusRole.Selected else FocusRole.Surface,
+                onFocusChange = { focused = it },
+                onClick = onClick,
+            )
+            .padding(horizontal = 6.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .clip(PillShape)
-                .background(if (selected) colors.primaryContainer else Color.Transparent)
-                .padding(horizontal = 16.dp, vertical = 5.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            StatusIcon(if (selected) colors.primary else Soft, dotColor, Panel, icon)
-        }
+        StatusIcon(
+            tint = when {
+                selected -> colors.primary
+                focused -> palette.ring
+                else -> Soft
+            },
+            dotColor = dotColor,
+            ring = ringBg,
+            icon = icon,
+        )
         Text(
             text = label,
-            color = if (selected) Ink else Soft,
+            color = when {
+                selected -> colors.onPrimaryContainer
+                focused -> Ink
+                else -> Soft
+            },
             style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

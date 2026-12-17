@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -66,6 +67,7 @@ fun ServerScreen(model: LibraryModel) {
             labels = listOf(stringResource(R.string.local), stringResource(R.string.remote)),
             selectedIndex = if (showLocal) 0 else 1,
             onSelect = { showLocal = it == 0 },
+            modifier = LocalPageInitialFocus.current?.let { Modifier.focusRequester(it) } ?: Modifier,
             enabled = !busy,
         )
         if (showLocal) {
@@ -198,9 +200,10 @@ private fun RemoteConnection(
             onValueChange = onChange,
             label = { Text(stringResource(R.string.address)) },
             placeholder = { Text("http://192.168.1.10:8090") },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().dpadTextField(address.isEmpty()),
             enabled = enabled,
             shape = Corners,
+            colors = appTextFieldColors(),
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onGo = { connect() }),

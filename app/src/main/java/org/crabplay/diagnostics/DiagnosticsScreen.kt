@@ -1,9 +1,6 @@
 package org.crabplay.diagnostics
 
 import android.text.format.DateUtils
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -42,12 +38,9 @@ import org.crabplay.ui.Accent
 import org.crabplay.ui.Action
 import org.crabplay.ui.Caption
 import org.crabplay.ui.CardCorners
-import org.crabplay.ui.CardSurface
 import org.crabplay.ui.Confirm
 import org.crabplay.ui.Control
-import org.crabplay.ui.ControlElevated
 import org.crabplay.ui.Form
-import org.crabplay.ui.Hairline
 import org.crabplay.ui.InlineBanner
 import org.crabplay.ui.MetricTile
 import org.crabplay.ui.PillShape
@@ -57,6 +50,7 @@ import org.crabplay.ui.StatusPill
 import org.crabplay.ui.SurfaceGroup
 import org.crabplay.ui.TabularStyle
 import org.crabplay.ui.ToggleOption
+import org.crabplay.ui.focusableCard
 import java.text.DateFormat
 import java.util.Date
 
@@ -227,19 +221,10 @@ private fun SessionHistory() {
     val date = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         for (record in recent) {
-            var focused by remember(record) { mutableStateOf(false) }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onFocusChanged { focused = it.isFocused }
-                    .clip(CardCorners)
-                    .background(if (focused) ControlElevated else CardSurface)
-                    .border(
-                        width = if (focused) 2.dp else 1.dp,
-                        color = if (focused) Accent else Hairline.copy(alpha = 0.75f),
-                        shape = CardCorners,
-                    )
-                    .focusable()
+                    .focusableCard(shape = CardCorners)
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {

@@ -644,13 +644,14 @@ private fun StatVerticalDivider(color: Color) {
 @Composable
 private fun BackHintButton(onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val fg = if (focused) Color.White else Color.White.copy(alpha = 0.78f)
-    val bg = if (focused) Color.White.copy(alpha = 0.14f) else Color.Transparent
+    val fg = if (focused) Color.White else Color.White.copy(alpha = 0.8f)
+    val shape = RoundedCornerShape(10.dp)
     Row(
         modifier = Modifier
             .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(8.dp))
-            .background(bg)
+            .clip(shape)
+            .background(if (focused) Color.White.copy(alpha = 0.16f) else Color.Transparent, shape)
+            .drawFocusRing(focused = focused, shape = shape, role = FocusRole.Surface)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -725,7 +726,7 @@ private fun BufferErrorState(
         }
         BackHintButton(onClick = onCancel)
     }
-    if (isTv) LaunchedEffect(Unit) { retryFocus.requestFocus() }
+    if (isTv) LaunchedEffect(Unit) { runCatching { retryFocus.requestFocus() } }
 }
 
 @Composable
@@ -776,7 +777,6 @@ private fun BufferEpisodePicker(
                             fill = Color.White.copy(alpha = 0.08f),
                             shape = Corners,
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-                            scaleOnFocus = isTv,
                             onClick = { onSelect(file) },
                         )
                         .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -809,7 +809,7 @@ private fun BufferEpisodePicker(
                     }
                 }
                 if (index == 0 && isTv) {
-                    LaunchedEffect(Unit) { firstFocus.requestFocus() }
+                    LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }
                 }
             }
         }

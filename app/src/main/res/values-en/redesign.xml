@@ -19,4 +19,13 @@
     <string name="torrent_actions">Torrent actions</string>
     <string name="loading_files">Loading files…</string>
     <string name="all_short">All</string>
+    <string name="option_storage_disk">Disk</string>
+    <string name="option_storage_ram">RAM</string>
+    <string name="option_cache_mib">%1$s MiB</string>
+    <string name="option_preload_short">preload %1$s%%</string>
+    <string name="option_connections_short">up to %1$s conn.</string>
+    <string name="option_limit_kib">↓ %1$s KiB/s</string>
+    <string name="option_offline_short">Offline</string>
+    <string name="option_check_values">Check values</string>
+    <string name="version_app_label">App</string>
 </resources>

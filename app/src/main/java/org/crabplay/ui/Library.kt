@@ -5,6 +5,7 @@ import android.text.format.Formatter
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,12 +52,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -63,8 +68,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -82,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.crabplay.LibraryModel
 import org.crabplay.Page
 import org.crabplay.R
@@ -103,6 +111,8 @@ fun ColumnScope.Library(
     pickFile: () -> Unit,
     isTv: Boolean,
     twoPane: Boolean = false,
+    focusTrigger: Int = 0,
+    onSelect: (Torrent) -> Unit = model::select,
 ) {
     val items = model.torrents
     val error = model.connectionError
@@ -123,7 +133,7 @@ fun ColumnScope.Library(
                 Caption(stringResource(R.string.no_results))
             }
         } else {
-            EmptyLibrary(add, pickFile, isTv)
+            EmptyLibrary(add, pickFile, isTv, focusTrigger)
         }
         return
     }
@@ -193,32 +203,65 @@ fun ColumnScope.Library(
         return
     }
 
-    val start = remember { FocusRequester() }
+    val firstItemFocus = remember { FocusRequester() }
     val returnFocus = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    val inputModeManager = LocalInputModeManager.current
+    val keyboardNav = isTv || inputModeManager.inputMode == InputMode.Keyboard
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
-    var lastSelected by remember { mutableStateOf<String?>(null) }
+    var lastFocused by remember { mutableStateOf<String?>(null) }
+    var initialFocused by remember { mutableStateOf(false) }
     val selectedHash = model.selected?.hash
     LaunchedEffect(selectedHash) {
         if (selectedHash != null) {
-            lastSelected = selectedHash
-        } else if (twoPane && lastSelected != null) {
+            lastFocused = selectedHash
+        } else if (twoPane && lastFocused != null && keyboardNav) {
             // Back from the detail pane returns focus to the row it was opened from.
             delay(32)
-            runCatching { returnFocus.requestFocus() }
+            if (!returnFocus.tryFocus()) {
+                firstItemFocus.tryFocus()
+            }
         }
     }
-    val target = remember(list, sorted.size) { list.firstVisibleItemIndex.coerceAtMost(sorted.lastIndex) }
+    LaunchedEffect(focusTrigger, sorted.isNotEmpty(), keyboardNav) {
+        if (sorted.isEmpty() || searching || !keyboardNav) return@LaunchedEffect
+        val shouldFocus = focusTrigger > 0 || (isTv && !initialFocused && selectedHash == null)
+        if (!shouldFocus) return@LaunchedEffect
+        delay(48)
+        val ok = (lastFocused != null && returnFocus.tryFocus()) || firstItemFocus.tryFocus()
+        if (ok) {
+            initialFocused = true
+        } else if (focusTrigger > 0) {
+            list.animateScrollToItem(0)
+            delay(32)
+            if (firstItemFocus.tryFocus()) initialFocused = true
+        }
+    }
     LazyColumn(
-        modifier = Modifier.fillMaxWidth().weight(1f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f)
+            .focusProperties {
+                onExit = {
+                    val scrolled = list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 0
+                    if (requestedFocusDirection == FocusDirection.Up && scrolled) {
+                        scope.launch {
+                            list.animateScrollToItem(0)
+                            delay(32)
+                            firstItemFocus.tryFocus()
+                        }
+                        cancelFocusChange()
+                    }
+                }
+            }
+            .focusGroup(),
         state = list,
         contentPadding = PaddingValues(top = 4.dp, bottom = if (isTv) 32.dp else 20.dp),
     ) {
         itemsIndexed(sorted, key = { _, it -> it.hash }) { index, item ->
-            val focus = when {
-                item.hash == lastSelected -> Modifier.focusRequester(returnFocus)
-                index == target -> Modifier.focusRequester(start)
-                else -> Modifier
-            }
+            var focus: Modifier = Modifier
+            if (index == 0) focus = focus.focusRequester(firstItemFocus)
+            if (item.hash == lastFocused) focus = focus.focusRequester(returnFocus)
             val torrentHistory = history[item.hash.lowercase()].orEmpty()
             val isExpanded = !twoPane && expanded == item.hash
             TorrentRow(
@@ -230,9 +273,10 @@ fun ColumnScope.Library(
                 showPlay = !twoPane,
                 preparing = player.preparing == item.hash,
                 modifier = focus,
+                onFocused = { lastFocused = item.hash },
                 onClick = {
                     if (twoPane) {
-                        model.select(item)
+                        onSelect(item)
                     } else {
                         expanded = if (isExpanded) null else item.hash
                     }
@@ -244,9 +288,6 @@ fun ColumnScope.Library(
             }
             if (index < sorted.lastIndex && !twoPane) {
                 HorizontalDivider(thickness = 1.dp, color = Hairline.copy(alpha = 0.6f))
-            }
-            if (index == target && isTv && !searching && lastSelected == null) {
-                LaunchedEffect(Unit) { runCatching { start.requestFocus() } }
             }
         }
     }
@@ -338,6 +379,7 @@ private fun SearchField(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val palette = LocalFocusPalette.current
     val focusManager = LocalFocusManager.current
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
@@ -347,11 +389,12 @@ private fun SearchField(
         onValueChange = onValueChange,
         modifier = modifier
             .fillMaxWidth()
+            .dpadTextField(value.isEmpty())
             .focusRequester(focus)
             .onFocusChanged { focused = it.isFocused },
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = Ink),
-        cursorBrush = SolidColor(colors.primary),
+        cursorBrush = SolidColor(palette.ring),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
         decorationBox = { field ->
@@ -360,17 +403,17 @@ private fun SearchField(
                     .fillMaxWidth()
                     .heightIn(min = if (LocalIsTv.current) 50.dp else 46.dp)
                     .clip(shape)
-                    .background(Control)
-                    .border(
-                        width = if (focused) 2.dp else 1.dp,
-                        color = if (focused) colors.primary else Color.Transparent,
+                    .background(if (focused) palette.surfaceFill else Control, shape)
+                    .drawFocusRing(
+                        focused = focused,
                         shape = shape,
+                        border = BorderStroke(1.dp, Hairline.copy(alpha = 0.6f)),
                     )
                     .padding(start = 14.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(Icons.Default.Search, null, Modifier.size(20.dp), tint = Soft)
+                Icon(Icons.Default.Search, null, Modifier.size(20.dp), tint = if (focused) palette.ring else Soft)
                 Box(Modifier.weight(1f)) {
                     if (value.isEmpty()) {
                         Text(
@@ -417,10 +460,16 @@ private fun CategoryTabs(
             items(categories, key = { it ?: "__all__" }) { cat ->
                 val isSelected = selected == cat
                 val count = if (cat == null) total else (counts[cat] ?: 0)
+                var focused by remember { mutableStateOf(false) }
                 Column(
                     modifier = Modifier
                         .semantics { this.selected = isSelected }
-                        .pressable(shape = RoundedCornerShape(10.dp), onClick = { onSelect(cat) })
+                        .pressable(
+                            shape = RoundedCornerShape(10.dp),
+                            role = if (isSelected) FocusRole.Selected else FocusRole.Surface,
+                            onFocusChange = { focused = it },
+                            onClick = { onSelect(cat) },
+                        )
                         .padding(horizontal = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -431,14 +480,14 @@ private fun CategoryTabs(
                     ) {
                         Text(
                             text = if (cat == null) stringResource(R.string.all_short) else categoryLabel(cat),
-                            color = if (isSelected) Ink else Soft,
+                            color = if (isSelected || focused) Ink else Soft,
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            fontWeight = if (isSelected || focused) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1,
                         )
                         Text(
                             text = count.toString(),
-                            color = if (isSelected) colors.primary else Soft.copy(alpha = 0.8f),
+                            color = if (isSelected || focused) colors.primary else Soft.copy(alpha = 0.8f),
                             style = MaterialTheme.typography.labelMedium.merge(TabularStyle),
                             maxLines = 1,
                         )
@@ -470,12 +519,15 @@ private fun TorrentRow(
     showPlay: Boolean,
     preparing: Boolean,
     modifier: Modifier = Modifier,
+    onFocused: () -> Unit = {},
     onClick: () -> Unit,
     onPlay: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val palette = LocalFocusPalette.current
     val wide = LocalWide.current
     val resume = latestUnfinished(history)
+    var focused by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -488,6 +540,11 @@ private fun TorrentRow(
                 .pressable(
                     fill = if (selected) colors.primaryContainer else Color.Transparent,
                     shape = RoundedCornerShape(12.dp),
+                    role = if (selected) FocusRole.Selected else FocusRole.Surface,
+                    onFocusChange = {
+                        focused = it
+                        if (it) onFocused()
+                    },
                     onClick = onClick,
                 )
                 .padding(horizontal = if (wide) 10.dp else 4.dp, vertical = 10.dp),
@@ -518,15 +575,39 @@ private fun TorrentRow(
                     ResumeLine(resume)
                 }
             }
+            if (!showPlay && (focused || selected)) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = if (focused) palette.ring else colors.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
         if (showPlay) {
-            PlayButton(
-                filled = resume != null,
-                preparing = preparing,
-                enabled = item.stat != 4,
-                label = stringResource(if (resume != null) R.string.resume_short else R.string.watch),
-                onClick = onPlay,
-            )
+            if (expanded) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .pressable(
+                            fill = Control,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, Hairline),
+                            onClick = onClick,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Default.KeyboardArrowUp, null, Modifier.size(22.dp), tint = Ink)
+                }
+            } else {
+                PlayButton(
+                    filled = resume != null,
+                    preparing = preparing,
+                    enabled = item.stat != 4,
+                    label = stringResource(if (resume != null) R.string.resume_short else R.string.watch),
+                    onClick = onPlay,
+                )
+            }
         }
     }
 }
@@ -781,9 +862,11 @@ private fun FileLine(
 }
 
 @Composable
-private fun EmptyLibrary(add: () -> Unit, pickFile: () -> Unit, isTv: Boolean) {
+private fun EmptyLibrary(add: () -> Unit, pickFile: () -> Unit, isTv: Boolean, focusTrigger: Int = 0) {
     val focus = remember { FocusRequester() }
     val wide = LocalWide.current
+    val inputModeManager = LocalInputModeManager.current
+    val keyboardNav = isTv || inputModeManager.inputMode == InputMode.Keyboard
     Column(
         Modifier
             .fillMaxSize()
@@ -839,7 +922,12 @@ private fun EmptyLibrary(add: () -> Unit, pickFile: () -> Unit, isTv: Boolean) {
             Caption(stringResource(R.string.tv_nav_hint))
         }
     }
-    if (isTv) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    LaunchedEffect(focusTrigger, keyboardNav) {
+        if (keyboardNav) {
+            delay(48)
+            runCatching { focus.requestFocus() }
+        }
+    }
 }
 
 @Composable

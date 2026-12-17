@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -52,12 +54,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
@@ -86,13 +97,15 @@ import org.crabplay.player.resumePosition
 import java.io.IOException
 
 @Composable
-fun Files(model: LibraryModel, item: Torrent, isTv: Boolean) {
+fun Files(model: LibraryModel, item: Torrent, isTv: Boolean, selectionId: Int = 0) {
     val context = LocalContext.current
     val client = model.api ?: return
     val player = LocalPlayer.current
     var cleared by remember { mutableIntStateOf(0) }
     var removing by remember { mutableStateOf(false) }
     val primaryFocus = remember { FocusRequester() }
+    val menuFocus = remember { FocusRequester() }
+    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val wide = LocalWide.current
     val sync = model.settings?.trackTimecode == true
@@ -114,10 +127,17 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean) {
     val files = remember(item.files) { item.files.sortedBy { !it.isMedia() } }
     val target = remember(item.files, history, positions) { nextTarget(item.files, history, positions) }
     val mediaCount = remember(item.files) { mediaFiles(item.files).size }
-    LaunchedEffect(item.hash) {
-        if (isTv) {
-            delay(64)
-            runCatching { primaryFocus.requestFocus() }
+    var movedFocus by remember(item.hash, selectionId) { mutableStateOf(false) }
+    val playReady = target != null && item.stat != 4
+    val keyboardNav = isTv || LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    LaunchedEffect(item.hash, selectionId, playReady, item.stat == 4, keyboardNav) {
+        if (!keyboardNav || movedFocus) return@LaunchedEffect
+        if (playReady) {
+            delay(48)
+            if (primaryFocus.tryFocus()) movedFocus = true
+        } else if (item.stat == 4) {
+            delay(48)
+            if (menuFocus.tryFocus()) movedFocus = true
         }
     }
 
@@ -156,7 +176,25 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean) {
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .focusProperties {
+                onExit = {
+                    val scrolled = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+                    if (requestedFocusDirection == FocusDirection.Up && scrolled) {
+                        scope.launch {
+                            listState.animateScrollToItem(0)
+                            delay(32)
+                            if (!playReady || !primaryFocus.tryFocus()) {
+                                menuFocus.tryFocus()
+                            }
+                        }
+                        cancelFocusChange()
+                    }
+                }
+            }
+            .focusGroup(),
+        state = listState,
         contentPadding = PaddingValues(
             start = if (wide) 4.dp else 0.dp,
             end = if (wide) 4.dp else 0.dp,
@@ -185,6 +223,7 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean) {
                     TorrentMenu(
                         isTv = isTv,
                         readOnly = readOnly,
+                        modifier = Modifier.focusRequester(menuFocus),
                         onEdit = {
                             model.draft = ImportDraft(
                                 title = item.title,
@@ -203,6 +242,20 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean) {
                 if (model.connectionError != 0) {
                     InlineBanner(text = stringResource(model.connectionError), error = true)
                     Action(stringResource(R.string.retry), model::refresh, primary = true, compact = true)
+                }
+                if (files.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(stringResource(R.string.files), style = MaterialTheme.typography.titleMedium, color = Ink)
+                        Text(
+                            files.size.toString(),
+                            style = MaterialTheme.typography.labelMedium.merge(TabularStyle),
+                            color = Soft,
+                        )
+                    }
                 }
             }
         }
@@ -232,24 +285,9 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean) {
                     )
                 }
             }
-        } else {
-            item(key = "files-title") {
-                Row(
-                    modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(stringResource(R.string.files), style = MaterialTheme.typography.titleMedium, color = Ink)
-                    Text(
-                        files.size.toString(),
-                        style = MaterialTheme.typography.labelMedium.merge(TabularStyle),
-                        color = Soft,
-                    )
-                }
-            }
         }
 
-        itemsIndexed(files, key = { _, file -> file.id }) { _, file ->
+        itemsIndexed(files, key = { _, file -> file.id }) { index, file ->
             val url = remember(file, client) { client.streamUrl(item.hash, file) }
             val progress = history[file.id]
             val resumeMs = resumePosition(file, history, positions)
@@ -275,12 +313,35 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean) {
                     dismiss = { actionsOpen = false },
                 )
             }
+            val firstRowModifier = if (index == 0) {
+                Modifier.onPreviewKeyEvent { event ->
+                    if (
+                        event.type == KeyEventType.KeyDown &&
+                        event.key == Key.DirectionUp &&
+                        listState.firstVisibleItemIndex > 0
+                    ) {
+                        scope.launch {
+                            listState.animateScrollToItem(0)
+                            delay(32)
+                            if (!playReady || !primaryFocus.tryFocus()) {
+                                menuFocus.tryFocus()
+                            }
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                }
+            } else {
+                Modifier
+            }
             FileRow(
                 item = item,
                 file = file,
                 progress = progress,
                 resumeMs = resumeMs,
                 current = file == target?.file && mediaCount > 1,
+                modifier = firstRowModifier,
                 onPlay = { player.play(item.hash, file, resumeMs) },
                 onMore = { actionsOpen = true },
             )
@@ -458,6 +519,7 @@ private fun PrimaryPlay(
 private fun TorrentMenu(
     isTv: Boolean,
     readOnly: Boolean,
+    modifier: Modifier = Modifier,
     onEdit: () -> Unit,
     onCopyMagnet: () -> Unit,
     onShareMagnet: () -> Unit,
@@ -469,7 +531,7 @@ private fun TorrentMenu(
     val colors = MaterialTheme.colorScheme
     Box {
         Box(
-            modifier = Modifier
+            modifier = modifier
                 .size(if (isTv) 52.dp else 48.dp)
                 .pressable(
                     fill = Control,
@@ -528,6 +590,7 @@ private fun FileRow(
     progress: PlaybackProgress?,
     resumeMs: Long,
     current: Boolean,
+    modifier: Modifier = Modifier,
     onPlay: () -> Unit,
     onMore: () -> Unit,
 ) {
@@ -536,8 +599,9 @@ private fun FileRow(
     val isMediaFile = remember(file.name) { file.isMedia() }
     val watched = progress?.completed == true
     val inProgress = resumeMs > 0 && !watched
+    var focused by remember { mutableStateOf(false) }
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -548,6 +612,8 @@ private fun FileRow(
                 .pressable(
                     fill = if (current) colors.primaryContainer else Color.Transparent,
                     shape = RoundedCornerShape(12.dp),
+                    role = if (current) FocusRole.Selected else FocusRole.Surface,
+                    onFocusChange = { focused = it },
                     onClick = onPlay,
                 )
                 .padding(horizontal = 10.dp, vertical = 9.dp),
@@ -555,7 +621,7 @@ private fun FileRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val (badgeBg, badgeFg) = when {
-                current -> colors.primary to colors.onPrimary
+                current || (focused && isMediaFile) -> colors.primary to colors.onPrimary
                 watched -> OnlineContainer to Online
                 else -> Control to if (isMediaFile) Ink else Soft
             }
@@ -564,7 +630,7 @@ private fun FileRow(
                 contentAlignment = Alignment.Center,
             ) {
                 when {
-                    watched && !current ->
+                    watched && !current && !focused ->
                         Icon(Icons.Default.Check, stringResource(R.string.watched), Modifier.size(18.dp), tint = badgeFg)
                     isMediaFile -> Icon(Icons.Default.PlayArrow, null, Modifier.size(20.dp), tint = badgeFg)
                     else -> Icon(painterResource(R.drawable.twotone_folder_16), null, Modifier.size(18.dp), tint = badgeFg)
@@ -586,10 +652,11 @@ private fun FileRow(
                     style = MaterialTheme.typography.bodyLarge,
                     color = when {
                         current -> colors.onPrimaryContainer
+                        focused -> Ink
                         watched -> Soft
                         else -> Ink
                     },
-                    fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium,
+                    fontWeight = if (current || focused) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )

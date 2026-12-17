@@ -1,16 +1,22 @@
 package org.crabplay.ui
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -31,13 +37,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.crabplay.R
 import org.crabplay.api.MIB
@@ -73,7 +79,18 @@ fun ServerOptions(
         if (settings.readOnly) {
             InlineBanner(text = stringResource(R.string.options_read_only))
         }
-        OptionGroup(R.string.options_cache_title, cacheError) {
+        val cacheSummary = buildList {
+            if (cache.present && !cache.invalid && cache.text.isNotBlank()) {
+                add(stringResource(R.string.option_cache_mib, cache.text))
+            }
+            options.useDisk?.let { disk ->
+                add(stringResource(if (disk) R.string.option_storage_disk else R.string.option_storage_ram))
+            }
+            if (preload.present && !preload.invalid && preload.text.isNotBlank()) {
+                add(stringResource(R.string.option_preload_short, preload.text))
+            }
+        }.joinToString("  ·  ")
+        OptionGroup(R.string.options_cache_title, cacheError, summary = cacheSummary) {
             OptionalSwitch(R.string.options_disk, options.useDisk, editable) {
                 options = options.copy(useDisk = it)
             }
@@ -105,7 +122,15 @@ fun ServerOptions(
             }
         }
 
-        OptionGroup(R.string.options_network, rateError) {
+        val rateSummary = buildList {
+            if (peers.present && !peers.invalid && peers.text.isNotBlank()) {
+                add(stringResource(R.string.option_connections_short, peers.text))
+            }
+            if (down.present && !down.invalid && (down.parsed ?: 0L) > 0L) {
+                add(stringResource(R.string.option_limit_kib, down.text))
+            }
+        }.joinToString("  ·  ")
+        OptionGroup(R.string.options_network, rateError, summary = rateSummary) {
             NumberOption(R.string.options_connections, peers, editable, R.string.options_connections_error)
             NumberOption(R.string.advanced_timeout, timeout, editable, R.string.advanced_timeout_error)
             NumberOption(R.string.options_download, down, editable, R.string.options_rate_error)
@@ -123,17 +148,39 @@ fun ServerOptions(
         }
 
         if (settings.enableIpv6 != null || settings.disableTcp != null || settings.peersListenPort != null) {
-            OptionGroup(R.string.advanced_network, networkError) {
+            val networkSummary = buildList {
+                if (settings.offline || settings.tcpOnly) {
+                    add("TCP")
+                } else {
+                    if (options.disableTcp == false) add("TCP")
+                    if (options.disableUtp == false) add("uTP")
+                }
+                if (options.enableIpv6 == true) add("IPv6")
+            }.joinToString("  ·  ")
+            OptionGroup(R.string.advanced_network, networkError, summary = networkSummary) {
                 NetworkOptions(settings, options, port, editable) { options = it }
             }
         }
         if (settings.disableDht != null || settings.enableLpd != null || settings.retrackersMode != null) {
-            OptionGroup(R.string.advanced_peers) {
+            val peerSummary = if (settings.offline) {
+                stringResource(R.string.option_offline_short)
+            } else {
+                buildList {
+                    if (options.disableDht == false) add("DHT")
+                    if (options.disablePex == false) add("PEX")
+                    if (options.enableLpd == true) add("LPD")
+                }.joinToString("  ·  ")
+            }
+            OptionGroup(R.string.advanced_peers, summary = peerSummary) {
                 PeerOptions(settings, options, editable) { options = it }
             }
         }
         if (settings.enableRutorSearch != null || settings.hasTorznabSources) {
-            OptionGroup(R.string.options_search) {
+            val searchSummary = buildList {
+                if (options.enableRutorSearch == true) add("RuTor")
+                if (settings.hasTorznabSources && options.enableTorznabSearch == true) add("Torznab")
+            }.joinToString("  ·  ").ifEmpty { stringResource(R.string.status_off) }
+            OptionGroup(R.string.options_search, summary = searchSummary) {
                 SearchOptions(settings, options, editable, onUpdateIndex) { options = it }
             }
         }
@@ -260,10 +307,15 @@ private fun PeerOptions(
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         modes.forEachIndexed { index, label ->
             val selected = index == options.retrackersMode
+            var focused by remember { mutableStateOf(false) }
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .optionFocus()
+                    .focusableRow(
+                        focused = focused,
+                        onFocusChange = { focused = it },
+                        role = if (selected) FocusRole.Selected else FocusRole.Surface,
+                    )
                     .selectable(selected, enabled = editable, role = Role.RadioButton) {
                         update(options.copy(retrackersMode = index))
                     }
@@ -272,7 +324,12 @@ private fun PeerOptions(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RadioButton(selected, onClick = null, enabled = editable)
-                Text(label, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (focused || selected) FontWeight.Medium else FontWeight.Normal,
+                    color = if (editable) Ink else Soft,
+                )
             }
         }
     }
@@ -328,30 +385,84 @@ private fun SearchOptions(
 private fun OptionGroup(
     @StringRes label: Int,
     invalid: Boolean = false,
+    summary: String? = null,
     content: @Composable () -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
     var expanded by rememberSaveable { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
     val arrow = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown
+    val badgeBg by animateColorAsState(
+        targetValue = when {
+            invalid -> colors.errorContainer
+            focused -> colors.primary
+            expanded -> colors.primaryContainer
+            else -> Control
+        },
+        animationSpec = tween(140, easing = FastOutSlowInEasing),
+        label = "optionGroupBadge",
+    )
+    val arrowTint by animateColorAsState(
+        targetValue = when {
+            invalid -> colors.error
+            focused -> colors.onPrimary
+            expanded -> colors.primary
+            else -> Soft
+        },
+        animationSpec = tween(140, easing = FastOutSlowInEasing),
+        label = "optionGroupArrow",
+    )
     SurfaceGroup(padding = 4.dp) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .pressable(onClick = { expanded = !expanded })
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+                .pressable(
+                    shape = RoundedCornerShape(12.dp),
+                    role = if (invalid) FocusRole.Danger else FocusRole.Surface,
+                    onFocusChange = { focused = it },
+                    onClick = { expanded = !expanded },
+                )
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = stringResource(label),
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleMedium,
-                color = if (invalid) Danger else Ink,
-            )
-            Icon(arrow, null, tint = if (invalid) Danger else Soft)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = stringResource(label),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (invalid) Danger else Ink,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val detail = when {
+                    invalid -> stringResource(R.string.option_check_values)
+                    !expanded && !summary.isNullOrBlank() -> summary
+                    else -> null
+                }
+                if (detail != null) {
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.labelMedium.merge(TabularStyle),
+                        color = if (invalid) Danger else Soft,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(badgeBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(arrow, null, Modifier.size(20.dp), tint = arrowTint)
+            }
         }
         if (expanded) {
             GroupDivider(inset = 12.dp)
             Column(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 content()
@@ -411,17 +522,6 @@ private fun OptionalSwitch(
 }
 
 @Composable
-private fun Modifier.optionFocus(): Modifier {
-    var focused by remember { mutableStateOf(false) }
-    val borderColor = if (focused) Accent else Color.Transparent
-    val bg = if (focused) Control else Color.Transparent
-    return onFocusChanged { focused = it.isFocused }
-        .clip(Corners)
-        .background(bg, Corners)
-        .border(if (LocalIsTv.current) 2.5.dp else 2.dp, borderColor, Corners)
-}
-
-@Composable
 internal fun SectionTitle(@StringRes title: Int) {
     SectionHeader(title)
 }
@@ -434,10 +534,15 @@ internal fun ToggleOption(
     onChange: (Boolean) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    var focused by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .optionFocus()
+            .focusableRow(
+                focused = focused,
+                onFocusChange = { focused = it },
+                shape = RoundedCornerShape(12.dp),
+            )
             .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -447,9 +552,15 @@ internal fun ToggleOption(
             text = stringResource(label),
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (focused) FontWeight.Medium else FontWeight.Normal,
             color = if (enabled) colors.onSurface else colors.onSurfaceVariant,
         )
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            enabled = enabled,
+            colors = appSwitchColors(focused),
+        )
     }
 }
 
@@ -469,10 +580,11 @@ private fun NumberOption(
                 field.text = input
             }
         },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().dpadTextField(field.text.isEmpty()),
         enabled = enabled,
         label = { Text(stringResource(label)) },
         shape = Corners,
+        colors = appTextFieldColors(),
         singleLine = true,
         isError = field.invalid,
         supportingText = if (field.invalid) {

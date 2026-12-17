@@ -19,4 +19,13 @@
     <string name="torrent_actions">Действия с раздачей</string>
     <string name="loading_files">Загружаем файлы…</string>
     <string name="all_short">Все</string>
+    <string name="option_storage_disk">Диск</string>
+    <string name="option_storage_ram">ОЗУ</string>
+    <string name="option_cache_mib">%1$s МиБ</string>
+    <string name="option_preload_short">предзагрузка %1$s%%</string>
+    <string name="option_connections_short">до %1$s соед.</string>
+    <string name="option_limit_kib">↓ %1$s КиБ/с</string>
+    <string name="option_offline_short">Автономно</string>
+    <string name="option_check_values">Проверьте значения</string>
+    <string name="version_app_label">Приложение</string>
 </resources>

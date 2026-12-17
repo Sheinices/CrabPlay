@@ -2,9 +2,6 @@ package org.crabplay.ui
 
 import android.text.format.DateUtils
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -34,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -145,7 +141,7 @@ internal fun MediaInfoDialog(client: CrabApi, hash: String, id: Int, dismiss: ()
                 }
             }
         }
-        LaunchedEffect(Unit) { close.requestFocus() }
+        LaunchedEffect(Unit) { runCatching { close.requestFocus() } }
     }
 }
 
@@ -188,19 +184,10 @@ private fun TrackDetails(track: MediaTrack) {
     )
 
     // Read-only rows must still be reachable with a TV remote in a long list.
-    var focused by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .onFocusChanged { focused = it.isFocused }
-            .clip(Corners)
-            .background(if (focused) ControlElevated else CardSurface)
-            .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = if (focused) Accent else Hairline.copy(alpha = 0.7f),
-                shape = Corners,
-            )
-            .focusable()
+            .focusableCard(shape = Corners)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
