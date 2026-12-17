@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="options_cache_title">Кэш и воспроизведение</string>
+    <string name="options_read_only">Сервер работает в режиме чтения. Изменить настройки нельзя.</string>
+    <string name="options_disk">Хранить кэш на диске</string>
+    <string name="options_cache">Кэш на одну раздачу, МиБ</string>
+    <string name="options_cache_error">Укажите от 0,015625 до 32 768 МиБ.</string>
+    <string name="options_memory_limit">На все раздачи доступно до %1$d МиБ оперативной памяти. Для большего кэша включите запись на диск.</string>
+    <string name="options_preload" formatted="false">Предзагрузка, % от кэша</string>
+    <string name="options_preload_error">Укажите целое число от 0 до 100.</string>
+    <string name="options_track_time">Хранить позицию просмотра на сервере</string>
+
+    <string name="options_network">Соединения и скорость</string>
+    <string name="options_connections">Максимум соединений</string>
+    <string name="options_connections_error">Укажите целое число от 1 до 512.</string>
+    <string name="options_download">Скорость загрузки, КиБ/с</string>
+    <string name="options_share">Разрешить отдачу другим пирам</string>
+    <string name="options_upload">Скорость отдачи, КиБ/с</string>
+    <string name="options_rate_error">Укажите целое число от 0 до 4 194 303.</string>
+    <string name="options_unlimited">При значении 0 сервер не ограничивает скорость.</string>
+
+    <string name="options_search">Источники поиска</string>
+    <string name="options_restricted">Управлять поиском и отдачей может только администратор сервера.</string>
+    <string name="options_rutor">Поиск по RuTor</string>
+    <string name="options_offline">В автономном режиме обновление индекса недоступно.</string>
+    <string name="options_save_first">Сохраните настройки, затем обновите индекс RuTor для первого поиска.</string>
+    <string name="options_update_index">Обновить индекс RuTor</string>
+    <string name="options_torznab">Поиск через Torznab</string>
+
+    <string name="options_restart">Сохранение этих настроек может прервать просмотр на подключённых устройствах.</string>
+    <string name="options_save">Сохранить настройки сервера</string>
+</resources>

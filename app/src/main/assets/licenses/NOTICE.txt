@@ -1,0 +1,5 @@
+CrabPlay is distributed under the GNU General Public License, version 3.
+It adapts the Android workflows and selected vector resources of TorrServe
+(https://github.com/YouROK/TorrServe) with a new interface and player.
+The embedded CrabServerKit library includes additional components.
+See the LICENSE, NOTICE and THIRD_PARTY files in the CrabServer directory.

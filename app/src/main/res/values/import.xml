@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="import_read_only">На этом сервере можно только просматривать библиотеку.</string>
+    <string name="import_remote">Удалённый сервер · %1$s</string>
+    <string name="import_clear">Очистить выбор</string>
+    <string name="import_query">Название фильма, сериала или альбома</string>
+    <string name="import_query_too_long">Сократите запрос до 1024 байт.</string>
+    <string name="import_search_failed">Не удалось выполнить поиск в %1$s</string>
+    <string name="import_sort_seeds">Сначала больше сидов</string>
+    <string name="import_sort_default">По порядку источника</string>
+</resources>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="media_info">Сведения о файле</string>
+    <string name="media_reading">Определяем формат и дорожки…</string>
+    <string name="media_unavailable">Файл или ffprobe недоступен на сервере.</string>
+    <string name="media_invalid">Сервер не смог определить формат файла.</string>
+    <string name="media_timeout">Сервер не дождался данных. Проверьте доступность пиров.</string>
+    <string name="media_video">Видео</string>
+    <string name="media_audio">Аудио</string>
+    <string name="media_subtitles">Субтитры</string>
+    <string name="media_default">по умолчанию</string>
+    <string name="media_forced">принудительно</string>
+    <string name="media_channels">%1$d кан.</string>
+    <string name="media_sample_rate">%1$d Гц</string>
+    <string name="media_bit_rate">%1$d кбит/с</string>
+</resources>

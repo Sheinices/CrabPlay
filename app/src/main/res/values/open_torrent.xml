@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="play_once">Только сейчас</string>
+    <string name="play_always">Всегда</string>
+    <string name="no_media_files">В раздаче нет видео или аудио</string>
+    <string name="play_timeout">Время ожидания истекло. Проверьте доступность пиров.</string>
+    <string name="prepare_failed">Не удалось подготовить поток</string>
+    <string name="preparing_stream">Буферизация</string>
+    <string name="preparing_bytes">%1$s / %2$s</string>
+    <string name="select_episode">Выберите файл для просмотра</string>
+    <string name="preload_descr">Сервер набирает буфер, чтобы видео шло без пауз</string>
+    <string name="preload_speed">Скорость</string>
+    <string name="preload_speed_mbps">%1$.1f Мбит/с</string>
+    <string name="preload_loaded">Загружено</string>
+    <string name="preload_seeds">Раздают</string>
+    <string name="preload_tip_label">Подсказка</string>
+    <string name="preload_hint_back">Чтобы закрыть, нажмите «Назад»</string>
+    <string-array name="preload_tips">
+        <item>Даже если трекер показывает много раздающих, сервер может получать данные лишь от нескольких. Чтобы видео шло без пауз, буфер должен пополняться быстрее расхода плеера.</item>
+        <item>Процент показывает, какая часть стартового буфера уже готова. Остальная часть файла загружается во время просмотра.</item>
+        <item>Скорость загрузки измеряется в мегабитах в секунду. При 8 Мбит/с за секунду в буфер поступает примерно 1 МБ данных.</item>
+        <item>Если видео часто останавливается, попробуйте раздачу с меньшим битрейтом. Для каждой секунды просмотра ей требуется меньше данных.</item>
+    </string-array>
+</resources>

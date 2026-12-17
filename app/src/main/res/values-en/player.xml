@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_back">Back to files</string>
+    <string name="player_exit">Back</string>
+    <string name="player_external">Other player</string>
+    <string name="player_retry">Retry</string>
+    <string name="player_error_title">Playback failed</string>
+    <string name="player_error_network">The stream is unavailable. Check your server connection and the torrent’s peers.</string>
+    <string name="player_error_format">This device could not play the format. Try opening the file in another player.</string>
+    <string name="player_error_generic">Playback was interrupted. Try again or open the file in another player.</string>
+    <string name="player_invalid_url">Invalid stream URL</string>
+    <string name="player_no_external">No app is available to play this file</string>
+</resources>

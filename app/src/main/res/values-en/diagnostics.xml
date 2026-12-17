@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diagnostics_connection">CrabServer connection</string>
+    <string name="diagnostics_speed">Download speed</string>
+    <string name="diagnostics_speed_value">%1$.1f Mbps</string>
+    <string name="diagnostics_ping">HTTP ping</string>
+    <string name="diagnostics_ping_value">%1$.1f ms</string>
+    <string name="diagnostics_size">Test size</string>
+    <string name="diagnostics_size_choice">%1$d MiB</string>
+    <string name="diagnostics_pinging">Measuring latency…</string>
+    <string name="diagnostics_transfer">Received %1$.1f of %2$d MiB in %3$.2f s</string>
+    <string name="diagnostics_cancelled">Test stopped</string>
+    <string name="diagnostics_failed">Test incomplete. Check your connection and try again.</string>
+    <string name="diagnostics_stop">Stop test</string>
+    <string name="diagnostics_run">Test speed</string>
+    <string name="diagnostics_loopback">The server runs on this device. The test measures local transfers without using the internet.</string>
+    <string name="diagnostics_network">The test downloads the selected amount from your server. Mobile data charges may apply.</string>
+    <string name="diagnostics_method">Ping is the median of three HTTP requests. Speed uses the received bytes and download time. The server generates test data without peers.</string>
+    <string name="diagnostics_sessions">Playback performance</string>
+    <string name="diagnostics_overlay_setting">Show metrics over video</string>
+    <string name="diagnostics_explanation">The history limit is %1$d. Each session includes pauses and buffering. CPU and PSS memory cover the entire CrabPlay process. 100%% CPU equals one core. Traffic counts only the player stream.</string>
+    <string name="diagnostics_empty">Play a file to see its measurements here.</string>
+    <string name="diagnostics_memory">%1$.0f MiB</string>
+    <string name="diagnostics_cpu">Average CPU %1$.1f%%  ·  Peak PSS %2$s</string>
+    <string name="diagnostics_bytes">Average %1$.1f Mbps  ·  Received %2$.1f MiB</string>
+    <string name="diagnostics_clear">Clear measurements</string>
+    <string name="diagnostics_confirm">Clear all playback measurements? Playback positions will be kept.</string>
+    <string name="diagnostics_show">Show performance metrics</string>
+    <string name="diagnostics_hide">Hide performance metrics</string>
+    <string name="diagnostics_collecting">Measuring…</string>
+    <string name="diagnostics_overlay">CPU %1$.0f%%  ·  PSS %2$s\n%3$.1f Mbps  ·  %4$.1f MiB</string>
+</resources>

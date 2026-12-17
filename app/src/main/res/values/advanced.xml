@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="advanced_clear_cache">Удалять кэш после остановки раздачи</string>
+    <string name="advanced_ahead" formatted="false">Чтение вперёд, % от кэша</string>
+    <string name="advanced_ahead_error">Укажите целое число от 5 до 100.</string>
+    <string name="advanced_responsive">Отдавать блоки плееру до проверки</string>
+    <string name="advanced_responsive_hint">Видео может запуститься быстрее. Повреждённые блоки могут попасть в плеер до проверки всей части.</string>
+    <string name="advanced_merge_m3u">Объединять файлы в один плейлист M3U</string>
+    <string name="advanced_active_only">В WebDAV показывать только активные раздачи</string>
+    <string name="advanced_timeout">Таймаут раздачи, с</string>
+    <string name="advanced_timeout_error">Укажите целое число от 1 до 86 400.</string>
+    <string name="advanced_network">Протоколы и порт</string>
+    <string name="advanced_peers">Поиск пиров и трекеры</string>
+    <string name="advanced_invalid">Исправьте значения в выделенных разделах.</string>
+    <string name="advanced_tcp_only">Сервер запущен в режиме TCP. Выбор транспорта недоступен.</string>
+    <string name="advanced_tcp">Соединения TCP</string>
+    <string name="advanced_utp">Соединения uTP</string>
+    <string name="advanced_transport_error">Включите TCP или uTP. Можно использовать оба протокола.</string>
+    <string name="advanced_ipv6">Подключаться по IPv6</string>
+    <string name="advanced_fixed_port">Порт пиров задан при запуске сервера (%1$d).</string>
+    <string name="advanced_port">Порт для входящих соединений</string>
+    <string name="advanced_port_error">Укажите 0 или порт от 1024 до 65 535.</string>
+    <string name="advanced_port_hint">0 выбирает свободный порт для пиров. Адрес HTTP-сервера остаётся прежним.</string>
+    <string name="advanced_upnp">Открывать порт на роутере через UPnP</string>
+    <string name="advanced_encryption">Требовать шифрование MSE/PE от пиров</string>
+    <string name="advanced_webtorrent">Подключать пиров WebTorrent</string>
+    <string name="advanced_webtorrent_disabled">WebTorrent недоступен при обязательном шифровании MSE/PE.</string>
+    <string name="advanced_peers_offline">В автономном режиме сервер отключает трекеры и поиск пиров.</string>
+    <string name="advanced_dht">Искать пиров через DHT</string>
+    <string name="advanced_pex">Обмениваться списками пиров через PEX</string>
+    <string name="advanced_lpd">Искать пиров в локальной сети (LPD)</string>
+    <string name="advanced_lpd_ipv6">Использовать IPv6 для LPD</string>
+    <string name="advanced_trackers">Трекеры публичных раздач</string>
+    <string name="advanced_trackers_hint">Для приватной раздачи сервер всегда использует только её трекеры.</string>
+    <string name="advanced_mirrors">Загружать список с зеркал ngosang</string>
+    <string name="advanced_auto_update">Обновлять индекс RuTor автоматически</string>
+    <string-array name="advanced_tracker_modes">
+        <item>Из раздачи и trackers.txt</item>
+        <item>Из раздачи и всех списков сервера</item>
+        <item>Отключить трекеры</item>
+        <item>Только списки сервера</item>
+    </string-array>
+</resources>

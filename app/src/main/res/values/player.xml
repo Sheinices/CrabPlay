@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_back">Вернуться к файлам</string>
+    <string name="player_exit">Назад</string>
+    <string name="player_external">Другой плеер</string>
+    <string name="player_retry">Повторить</string>
+    <string name="player_error_title">Не удалось начать просмотр</string>
+    <string name="player_error_network">Поток недоступен. Проверьте подключение к серверу и наличие пиров у раздачи.</string>
+    <string name="player_error_format">Устройство не смогло воспроизвести этот формат. Попробуйте открыть файл в другом плеере.</string>
+    <string name="player_error_generic">Воспроизведение прервано. Повторите попытку или откройте файл в другом плеере.</string>
+    <string name="player_invalid_url">Некорректная ссылка на поток</string>
+    <string name="player_no_external">Нет приложения для воспроизведения этого файла</string>
+</resources>

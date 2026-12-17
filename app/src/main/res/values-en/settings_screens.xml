@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="server_self">This is the built-in server address. Select “On device”.</string>
+    <string name="notification_settings">Notification settings</string>
+    <string name="open_playlist">Open</string>
+</resources>

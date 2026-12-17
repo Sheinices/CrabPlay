@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="appearance">Оформление</string>
+    <string name="appearance_dark">Тёмная тема</string>
+    <string name="appearance_light">Светлая тема</string>
+    <string name="appearance_system">Как в системе</string>
+    <string name="appearance_covers">Показывать обложки</string>
+</resources>

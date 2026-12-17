@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="import_read_only">This server only allows browsing the library.</string>
+    <string name="import_remote">Remote server · %1$s</string>
+    <string name="import_clear">Clear selection</string>
+    <string name="import_query">Movie, series or album title</string>
+    <string name="import_query_too_long">Shorten the query to 1024 bytes or less.</string>
+    <string name="import_search_failed">Could not search %1$s</string>
+    <string name="import_sort_seeds">Most seeds first</string>
+    <string name="import_sort_default">Source order</string>
+</resources>

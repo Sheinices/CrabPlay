@@ -1,0 +1,20 @@
+CrabPlay includes ffprobe from FFmpeg 9.1.
+Copyright (c) 2007–2026 the FFmpeg developers.
+
+The standalone executable includes libavcodec, libavformat and libavutil
+under the GNU Lesser General Public License, version 2.1 or later.
+The license text is included in COPYING.LGPLv2.1.
+
+This software is based in part on the work of the Independent JPEG Group.
+CrabPlay uses unmodified upstream sources, including the IJG files.
+
+Source archive
+https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+
+SHA-256
+1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
+
+To rebuild the Android executables, use scripts/build-ffprobe.py in the
+CrabPlay source tree with Android NDK 29.0.14206865 and GNU Make.
+The script selects the media formats and HTTP transport used by CrabServer.
+It installs each executable as jniLibs/<abi>/libffprobe.so for Android.

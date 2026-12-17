@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="system_battery">Background activity</string>
+    <string name="system_saver_on">Battery Saver is on.</string>
+    <string name="system_saver_off">Battery Saver is off.</string>
+    <string name="system_exempt">CrabPlay is exempt from battery optimization. You can change this in Android settings.</string>
+    <string name="system_optimized">Android can limit background activity. If streams from the built-in server stop while using another player, you can request an exemption. This may increase battery use.</string>
+    <string name="system_request">Request an exemption</string>
+    <string name="system_manage_battery">Battery settings</string>
+    <string name="system_defaults">Open by default</string>
+    <string name="system_defaults_hint">To have Android ask which app should open links and files again, clear the defaults for CrabPlay in system settings.</string>
+    <string name="system_open_defaults">Open default settings</string>
+    <string name="system_accessibility">Accessibility</string>
+    <string name="system_accessibility_hint">CrabPlay has no accessibility service. If the TorrServe service (ru.yourok.torrserve) is still enabled, select it in the list of services and turn it off manually.</string>
+    <string name="system_open_accessibility">Open accessibility settings</string>
+</resources>

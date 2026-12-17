@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="options_cache_title">Cache and playback</string>
+    <string name="options_read_only">The server is in read-only mode. Settings cannot be changed.</string>
+    <string name="options_disk">Store cache on disk</string>
+    <string name="options_cache">Cache per torrent, MiB</string>
+    <string name="options_cache_error">Enter a value between 0.015625 and 32,768 MiB.</string>
+    <string name="options_memory_limit">All torrents share up to %1$d MiB of RAM. Use disk storage for a larger cache.</string>
+    <string name="options_preload" formatted="false">Preload, % of cache</string>
+    <string name="options_preload_error">Enter a whole number from 0 to 100.</string>
+    <string name="options_track_time">Save playback position on the server</string>
+
+    <string name="options_network">Connections and speed</string>
+    <string name="options_connections">Maximum connections</string>
+    <string name="options_connections_error">Enter a whole number from 1 to 512.</string>
+    <string name="options_download">Download limit, KiB/s</string>
+    <string name="options_share">Allow uploads to peers</string>
+    <string name="options_upload">Upload limit, KiB/s</string>
+    <string name="options_rate_error">Enter a whole number from 0 to 4,194,303.</string>
+    <string name="options_unlimited">Set a speed limit to 0 for unlimited bandwidth.</string>
+
+    <string name="options_search">Search sources</string>
+    <string name="options_restricted">Only the server administrator can change search and upload settings.</string>
+    <string name="options_rutor">Search RuTor</string>
+    <string name="options_offline">Index updates are unavailable in offline mode.</string>
+    <string name="options_save_first">Save your changes, then update the RuTor index before your first search.</string>
+    <string name="options_update_index">Update RuTor index</string>
+    <string name="options_torznab">Search with Torznab</string>
+
+    <string name="options_restart">Saving these changes may interrupt playback on connected devices.</string>
+    <string name="options_save">Save server settings</string>
+</resources>

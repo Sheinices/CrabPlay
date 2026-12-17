@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="system_battery">Работа в фоне</string>
+    <string name="system_saver_on">Энергосбережение на устройстве включено.</string>
+    <string name="system_saver_off">Энергосбережение на устройстве выключено.</string>
+    <string name="system_exempt">CrabPlay исключён из оптимизации батареи. Изменить это можно в настройках Android.</string>
+    <string name="system_optimized">Android может ограничивать работу CrabPlay в фоне. Если поток со встроенного сервера прерывается во внешнем плеере, можно запросить исключение. Расход заряда может вырасти.</string>
+    <string name="system_request">Запросить исключение</string>
+    <string name="system_manage_battery">Настройки батареи</string>
+    <string name="system_defaults">Открытие по умолчанию</string>
+    <string name="system_defaults_hint">Чтобы Android снова предлагал выбор приложения для ссылок и файлов, сбросьте действия по умолчанию для CrabPlay в системных настройках.</string>
+    <string name="system_open_defaults">Открыть настройки по умолчанию</string>
+    <string name="system_accessibility">Специальные возможности</string>
+    <string name="system_accessibility_hint">У CrabPlay нет службы специальных возможностей. Если в системе осталась включённая служба TorrServe (ru.yourok.torrserve), выберите её в списке служб и отключите вручную.</string>
+    <string name="system_open_accessibility">Открыть специальные возможности</string>
+</resources>

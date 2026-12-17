@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="media_info">File information</string>
+    <string name="media_reading">Reading format and tracks…</string>
+    <string name="media_unavailable">The file or ffprobe is unavailable on the server.</string>
+    <string name="media_invalid">The server could not identify the file format.</string>
+    <string name="media_timeout">The server timed out waiting for data. Check peer availability.</string>
+    <string name="media_video">Video</string>
+    <string name="media_audio">Audio</string>
+    <string name="media_subtitles">Subtitles</string>
+    <string name="media_default">default</string>
+    <string name="media_forced">forced</string>
+    <string name="media_channels">%1$d ch</string>
+    <string name="media_sample_rate">%1$d Hz</string>
+    <string name="media_bit_rate">%1$d kbps</string>
+</resources>

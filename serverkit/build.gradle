@@ -1,0 +1,74 @@
+plugins {
+    id 'com.android.application'
+}
+
+def serverArchive = rootProject.file('app/libs/CrabServerKit.aar')
+def extractedKit = layout.buildDirectory.dir('generated/crabServerKit')
+def extractServerJni = tasks.register('extractServerJni', Sync) {
+    // The host supplies the TLS verifier. Only the native libraries come from the AAR.
+    from(zipTree(serverArchive)) {
+        include 'jni/*/libcrabserver_kit.so'
+    }
+    into extractedKit
+}
+
+def moduleResources = layout.buildDirectory.dir('generated/moduleRes')
+def copyModuleResources = tasks.register('copyModuleResources', Sync) {
+    from(rootProject.file('app/src/main/res')) {
+        include 'mipmap-xhdpi/ic_launcher.png', 'xml/data_extraction_rules.xml'
+    }
+    into moduleResources
+}
+
+android {
+    namespace 'org.crabplay.serverkit'
+    compileSdk 36
+    buildToolsVersion "36.0.0"
+
+    def externalNdk = providers.environmentVariable('ANDROID_NDK_HOME').orNull
+    if (externalNdk) {
+        def metadata = new Properties()
+        new File(externalNdk, 'source.properties').withInputStream { metadata.load(it) }
+        ndkPath externalNdk
+        ndkVersion metadata.getProperty('Pkg.Revision')
+    }
+
+    defaultConfig {
+        applicationId 'org.crabplay.serverkit'
+        minSdk 24
+        targetSdk 36
+        versionCode 1
+        versionName '0.2.1'
+    }
+
+    sourceSets {
+        main.jniLibs.srcDir(extractedKit.map { it.dir('jni') })
+        main.res.srcDir(moduleResources)
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
+    splits {
+        abi {
+            enable true
+            reset()
+            include 'armeabi-v7a', 'arm64-v8a', 'x86_64'
+            universalApk false
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+tasks.named('preBuild').configure {
+    dependsOn extractServerJni, copyModuleResources
+}

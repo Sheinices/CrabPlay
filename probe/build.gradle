@@ -1,0 +1,58 @@
+plugins {
+    id 'com.android.application'
+}
+
+def moduleResources = layout.buildDirectory.dir('generated/moduleRes')
+def copyModuleResources = tasks.register('copyModuleResources', Sync) {
+    from(rootProject.file('app/src/main/res')) {
+        include 'mipmap-xhdpi/ic_launcher.png', 'xml/data_extraction_rules.xml'
+    }
+    into moduleResources
+}
+
+android {
+    namespace 'org.crabplay.ffprobe'
+    compileSdk 36
+    buildToolsVersion "36.0.0"
+
+    defaultConfig {
+        applicationId 'org.crabplay.ffprobe'
+        minSdk 24
+        targetSdk 36
+        versionCode 1
+        versionName '9.1'
+    }
+
+    sourceSets {
+        main.jniLibs.srcDirs = [rootProject.file('app/src/main/jniLibs')]
+        main.res.srcDir(moduleResources)
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            // ffprobe is a PIE executable. Preserve the verified binary byte for byte.
+            keepDebugSymbols += ['**/libffprobe.so']
+        }
+    }
+
+    splits {
+        abi {
+            enable true
+            reset()
+            include 'armeabi-v7a', 'arm64-v8a', 'x86_64'
+            universalApk false
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
+}
+
+tasks.named('preBuild').configure {
+    dependsOn copyModuleResources
+}

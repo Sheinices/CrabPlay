@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="advanced_clear_cache">Clear cache when a torrent stops</string>
+    <string name="advanced_ahead" formatted="false">Read ahead, % of cache</string>
+    <string name="advanced_ahead_error">Enter a whole number from 5 to 100.</string>
+    <string name="advanced_responsive">Play blocks before verification</string>
+    <string name="advanced_responsive_hint">Playback may start sooner, but damaged blocks can reach the player before the full piece is verified.</string>
+    <string name="advanced_merge_m3u">Combine files into one M3U playlist</string>
+    <string name="advanced_active_only">Show only active torrents in WebDAV</string>
+    <string name="advanced_timeout">Torrent timeout, seconds</string>
+    <string name="advanced_timeout_error">Enter a whole number from 1 to 86,400.</string>
+    <string name="advanced_network">Protocols and port</string>
+    <string name="advanced_peers">Peer discovery and trackers</string>
+    <string name="advanced_invalid">Check the highlighted sections before saving.</string>
+    <string name="advanced_tcp_only">The server is in TCP-only mode. Transport selection is unavailable.</string>
+    <string name="advanced_tcp">TCP connections</string>
+    <string name="advanced_utp">uTP connections</string>
+    <string name="advanced_transport_error">Enable TCP, uTP or both.</string>
+    <string name="advanced_ipv6">Connect over IPv6</string>
+    <string name="advanced_fixed_port">The server sets the peer port at startup (%1$d).</string>
+    <string name="advanced_port">Incoming peer port</string>
+    <string name="advanced_port_error">Enter 0 or a port from 1024 to 65,535.</string>
+    <string name="advanced_port_hint">Use 0 for an available peer port. This does not change the HTTP server address.</string>
+    <string name="advanced_upnp">Forward the peer port via UPnP</string>
+    <string name="advanced_encryption">Require MSE/PE encryption from peers</string>
+    <string name="advanced_webtorrent">Connect to WebTorrent peers</string>
+    <string name="advanced_webtorrent_disabled">WebTorrent is unavailable when MSE/PE encryption is required.</string>
+    <string name="advanced_peers_offline">The server disables tracker and peer discovery in offline mode.</string>
+    <string name="advanced_dht">Discover peers via DHT</string>
+    <string name="advanced_pex">Exchange peer lists via PEX</string>
+    <string name="advanced_lpd">Discover local peers (LPD)</string>
+    <string name="advanced_lpd_ipv6">Use IPv6 for LPD</string>
+    <string name="advanced_trackers">Public torrent trackers</string>
+    <string name="advanced_trackers_hint">Private torrents always use only their own trackers.</string>
+    <string name="advanced_mirrors">Download the tracker list from ngosang mirrors</string>
+    <string name="advanced_auto_update">Update the RuTor index automatically</string>
+    <string-array name="advanced_tracker_modes">
+        <item>Torrent and trackers.txt</item>
+        <item>Torrent and all server lists</item>
+        <item>Disable trackers</item>
+        <item>Server lists only</item>
+    </string-array>
+</resources>

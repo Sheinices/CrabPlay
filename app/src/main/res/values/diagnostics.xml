@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diagnostics_connection">Соединение с CrabServer</string>
+    <string name="diagnostics_speed">Скорость загрузки</string>
+    <string name="diagnostics_speed_value">%1$.1f Мбит/с</string>
+    <string name="diagnostics_ping">Пинг HTTP</string>
+    <string name="diagnostics_ping_value">%1$.1f мс</string>
+    <string name="diagnostics_size">Объём тестовых данных</string>
+    <string name="diagnostics_size_choice">%1$d МиБ</string>
+    <string name="diagnostics_pinging">Измеряем время ответа…</string>
+    <string name="diagnostics_transfer">Получено %1$.1f из %2$d МиБ за %3$.2f с</string>
+    <string name="diagnostics_cancelled">Тест остановлен</string>
+    <string name="diagnostics_failed">Тест не завершён. Проверьте соединение и повторите попытку.</string>
+    <string name="diagnostics_stop">Остановить тест</string>
+    <string name="diagnostics_run">Измерить скорость</string>
+    <string name="diagnostics_loopback">Сервер работает на этом устройстве. Измеряется локальная передача данных без выхода в интернет.</string>
+    <string name="diagnostics_network">Тест загружает выбранный объём с вашего сервера. При мобильном подключении расходуется трафик.</string>
+    <string name="diagnostics_method">Пинг — медиана трёх HTTP-запросов. Скорость рассчитана по полученным байтам и времени загрузки. Сервер генерирует данные без участия пиров.</string>
+    <string name="diagnostics_sessions">Нагрузка при просмотре</string>
+    <string name="diagnostics_overlay_setting">Показывать показатели поверх видео</string>
+    <string name="diagnostics_explanation">На устройстве хранятся последние %1$d сеансов встроенного плеера с учётом пауз и буферизации. CPU и память PSS относятся ко всему процессу CrabPlay. 100%% CPU — одно ядро. Трафик учитывает только поток плеера.</string>
+    <string name="diagnostics_empty">После просмотра здесь появятся показатели для каждого файла.</string>
+    <string name="diagnostics_memory">%1$.0f МиБ</string>
+    <string name="diagnostics_cpu">CPU в среднем %1$.1f%%  ·  Пик PSS %2$s</string>
+    <string name="diagnostics_bytes">В среднем %1$.1f Мбит/с  ·  Получено %2$.1f МиБ</string>
+    <string name="diagnostics_clear">Очистить замеры</string>
+    <string name="diagnostics_confirm">Удалить все замеры нагрузки? Позиции просмотра сохранятся.</string>
+    <string name="diagnostics_show">Показать нагрузку</string>
+    <string name="diagnostics_hide">Скрыть нагрузку</string>
+    <string name="diagnostics_collecting">Собираем показатели…</string>
+    <string name="diagnostics_overlay">CPU %1$.0f%%  ·  PSS %2$s\n%3$.1f Мбит/с  ·  %4$.1f МиБ</string>
+</resources>

@@ -1,0 +1,562 @@
+package org.crabplay.ui
+
+import android.content.ClipboardManager
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import coil.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.crabplay.LibraryModel
+import org.crabplay.Page
+import org.crabplay.R
+import org.crabplay.api.CrabApi
+import org.crabplay.api.SearchResult
+import java.io.IOException
+
+@Composable
+fun ImportScreen(model: LibraryModel, pickFile: () -> Unit) {
+    val draft = model.draft
+    val editing = model.page == Page.Edit
+    val api = model.api
+    val settings = model.settings
+    val readOnly = settings?.readOnly == true
+    val enabled = !readOnly && !model.busy
+    val ready = api != null && !model.connecting && enabled
+    val canSubmit = if (editing) {
+        model.selected != null
+    } else {
+        draft.uri != null || draft.link.isNotBlank()
+    }
+    val focus = LocalFocusManager.current
+    var expanded by rememberSaveable(editing) {
+        mutableStateOf(draft.title.isNotBlank() || draft.category.isNotBlank() || draft.poster.isNotBlank())
+    }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    val sources = remember(settings) {
+        buildList<Index> {
+            if (settings?.enableRutorSearch == true) {
+                add(Index.RuTor)
+            }
+            if (settings?.enableTorznabSearch == true && settings.hasTorznabSources) {
+                add(Index.Torznab)
+            }
+        }
+    }
+
+    Form {
+        if (model.remote.isNotEmpty()) {
+            InlineBanner(text = stringResource(R.string.import_remote, model.remote))
+        }
+        if (readOnly) {
+            InlineBanner(text = stringResource(R.string.import_read_only), error = true)
+        }
+        if (!editing) {
+            SurfaceGroup(padding = 16.dp, spacing = 12.dp) {
+                ImportSource(model, enabled, pickFile)
+            }
+            if (sources.isNotEmpty() && ready) {
+                SurfaceGroup(padding = 4.dp) {
+                    SettingRow(
+                        label = stringResource(R.string.sources),
+                        subtitle = sources.joinToString(" + ") { it.name },
+                        onClick = {
+                            focus.clearFocus()
+                            searching = true
+                        },
+                        icon = { Icon(Icons.Default.Search, null, Modifier.size(20.dp)) },
+                    )
+                }
+            }
+            SurfaceGroup(padding = 4.dp) {
+                ListButton(
+                    label = stringResource(R.string.optional),
+                    onClick = { expanded = !expanded },
+                    icon = {
+                        val icon = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown
+                        Icon(icon, null)
+                    },
+                )
+                if (expanded) {
+                    GroupDivider(inset = 12.dp)
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        MetadataFields(model, enabled)
+                    }
+                }
+            }
+        } else {
+            SurfaceGroup(padding = 16.dp, spacing = 12.dp) {
+                MetadataFields(model, enabled)
+            }
+        }
+
+        if (api == null && !model.connecting) {
+            SurfaceGroup(padding = 16.dp, spacing = 12.dp) {
+                if (model.connectionError != 0) {
+                    InlineBanner(text = stringResource(model.connectionError), error = true)
+                }
+                Action(stringResource(R.string.retry), model::reconnect, Modifier.fillMaxWidth())
+            }
+        }
+
+        Action(
+            label = stringResource(if (editing) R.string.save else R.string.add),
+            onClick = {
+                focus.clearFocus()
+                model.submit(model.draft)
+            },
+            modifier = Modifier.fillMaxWidth(),
+            primary = true,
+            enabled = ready && canSubmit,
+            leading = {
+                Icon(if (editing) Icons.Default.Check else Icons.Default.Add, null, Modifier.size(20.dp))
+            },
+        )
+    }
+
+    if (searching && api != null && ready && !editing && sources.isNotEmpty()) {
+        SearchDialog(api, sources, dismiss = { searching = false }) { result ->
+            model.draft = draft.copy(
+                link = result.link,
+                uri = null,
+                title = draft.title.ifBlank { result.title },
+                category = draft.category.ifBlank { result.category.normalizedCategory() },
+            )
+            expanded = true
+            searching = false
+        }
+    }
+}
+
+@Composable
+private fun ImportSource(model: LibraryModel, enabled: Boolean, pickFile: () -> Unit) {
+    val context = LocalContext.current
+    val draft = model.draft
+    val uri = draft.uri
+    if (uri == null) {
+        OutlinedTextField(
+            value = draft.link,
+            onValueChange = { model.draft = model.draft.copy(link = it) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.link)) },
+            placeholder = { Text(stringResource(R.string.link_hint)) },
+            trailingIcon = {
+                if (draft.link.isNotEmpty() && enabled) {
+                    Tool(
+                        label = stringResource(R.string.import_clear),
+                        onClick = { model.draft = model.draft.copy(link = "") },
+                        icon = Icons.Default.Close,
+                    )
+                }
+            },
+            enabled = enabled,
+            shape = Corners,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+        )
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(Corners)
+                .background(Control)
+                .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Glyph(R.drawable.twotone_folder_16)
+            Text(
+                text = fileDisplayName(uri),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (enabled) {
+                Tool(
+                    label = stringResource(R.string.import_clear),
+                    onClick = { model.draft = model.draft.copy(uri = null) },
+                    icon = Icons.Default.Close,
+                )
+            }
+        }
+    }
+
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Action(
+            label = stringResource(R.string.paste),
+            onClick = {
+                val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip
+                val item = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+                val text = (item?.text ?: item?.uri)?.toString().orEmpty().trim()
+                if (text.isBlank()) {
+                    model.message = R.string.clipboard_empty
+                } else {
+                    model.message = 0
+                    model.draft = model.draft.copy(link = text, uri = null)
+                }
+            },
+            modifier = Modifier.weight(1f),
+            enabled = enabled,
+        ) { Glyph(R.drawable.ic_outline_content_copy) }
+        Action(
+            label = stringResource(R.string.pick_file),
+            onClick = pickFile,
+            modifier = Modifier.weight(1.2f),
+            enabled = enabled,
+        ) { Glyph(R.drawable.twotone_folder_16) }
+    }
+    Caption(stringResource(R.string.input_hint))
+}
+
+@Composable
+private fun fileDisplayName(uri: Uri): String {
+    val resolver = LocalContext.current.contentResolver
+    val name by produceState<String?>(null, uri) {
+        value = withContext(Dispatchers.IO) {
+            try {
+                val columns = arrayOf(OpenableColumns.DISPLAY_NAME)
+                resolver.query(uri, columns, null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: RuntimeException) {
+                // Some document providers allow reading the stream but do not expose a name.
+                null
+            }
+        }
+    }
+    return name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.file_chosen)
+}
+
+@Composable
+private fun MetadataFields(model: LibraryModel, enabled: Boolean) {
+    val draft = model.draft
+    OutlinedTextField(
+        value = draft.title,
+        onValueChange = { model.draft = model.draft.copy(title = it) },
+        modifier = Modifier.fillMaxWidth(),
+        enabled = enabled,
+        label = { Text(stringResource(R.string.name)) },
+        shape = Corners,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+    )
+
+    val presets = listOf(
+        "" to R.string.none,
+        "movie" to R.string.movie,
+        "tv" to R.string.tv,
+        "music" to R.string.music,
+        "other" to R.string.other,
+    )
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(presets, key = { it.first }) { (value, labelRes) ->
+            val selected = draft.category == value
+            val colors = MaterialTheme.colorScheme
+            Box(
+                modifier = Modifier
+                    .semantics { this.selected = selected }
+                    .pressable(
+                        fill = if (selected) colors.primaryContainer else Control,
+                        enabled = enabled,
+                        shape = PillShape,
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) colors.primary.copy(alpha = 0.65f) else Hairline.copy(alpha = 0.7f),
+                        ),
+                        onClick = { model.draft = model.draft.copy(category = value) },
+                    )
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = stringResource(labelRes),
+                    color = if (selected) colors.onPrimaryContainer else Ink,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
+        }
+    }
+
+    OutlinedTextField(
+        value = draft.category,
+        onValueChange = { model.draft = model.draft.copy(category = it) },
+        modifier = Modifier.fillMaxWidth(),
+        enabled = enabled,
+        label = { Text(stringResource(R.string.category)) },
+        shape = Corners,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+    )
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OutlinedTextField(
+            value = draft.poster,
+            onValueChange = { model.draft = model.draft.copy(poster = it) },
+            modifier = Modifier.weight(1f),
+            enabled = enabled,
+            label = { Text(stringResource(R.string.poster)) },
+            shape = Corners,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+        )
+        if (draft.poster.startsWith("https://") || draft.poster.startsWith("http://")) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp, 60.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Control),
+            ) {
+                AsyncImage(
+                    model = draft.poster,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+        }
+    }
+}
+
+private fun String.normalizedCategory(): String = when {
+    contains("movie", ignoreCase = true) -> "movie"
+    contains("series", ignoreCase = true) || equals("tvshow", ignoreCase = true) -> "tv"
+    else -> lowercase()
+}
+
+private enum class Index { RuTor, Torznab }
+
+@Composable
+private fun SearchDialog(
+    api: CrabApi,
+    sources: List<Index>,
+    dismiss: () -> Unit,
+    select: (SearchResult) -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var submitted by rememberSaveable { mutableStateOf("") }
+    var revision by rememberSaveable { mutableIntStateOf(0) }
+    var sortBySeeds by rememberSaveable { mutableStateOf(false) }
+    val responses = remember(api, submitted, revision) {
+        mutableStateMapOf<Index, List<SearchResult>?>()
+    }
+
+    // Keep an available index usable even when another tracker is slow or unreachable.
+    if (submitted.isNotBlank()) {
+        for (index in sources) {
+            LaunchedEffect(api, index, submitted, revision) {
+                responses[index] = try {
+                    api.search(submitted, torznab = index == Index.Torznab)
+                } catch (_: IOException) {
+                    null
+                }
+            }
+        }
+    }
+
+    val pending = submitted.isNotBlank() && sources.any { it !in responses }
+    val failed = sources.filter { it in responses && responses[it] == null }
+    val hits = sources.flatMap { responses[it].orEmpty() }.distinctBy { it.link }
+    val results = if (sortBySeeds) hits.sortedByDescending { it.seeds } else hits
+    val tooLong = query.trim().toByteArray().size > 1024
+
+    Dialog(onDismissRequest = dismiss) {
+        val keyboard = LocalSoftwareKeyboardController.current
+        val search = {
+            if (query.isNotBlank() && !tooLong) {
+                keyboard?.hide()
+                submitted = query.trim()
+                revision += 1
+            }
+        }
+
+        Surface(
+            modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
+            shape = CardCorners,
+            color = Panel,
+            border = BorderStroke(1.dp, Hairline),
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = sources.joinToString(" + ") { it.name },
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Tool(stringResource(R.string.close), dismiss, Icons.Default.Close)
+                }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = {
+                        query = it
+                        submitted = ""
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.search)) },
+                    placeholder = { Text(stringResource(R.string.import_query), maxLines = 1) },
+                    singleLine = true,
+                    isError = tooLong,
+                    shape = Corners,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { search() }),
+                    trailingIcon = {
+                        Tool(stringResource(R.string.search), search, Icons.Default.Search)
+                    },
+                )
+
+                if (tooLong) {
+                    InlineBanner(text = stringResource(R.string.import_query_too_long), error = true)
+                }
+                if (pending) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(PillShape),
+                        color = Accent,
+                        trackColor = Control,
+                        strokeCap = StrokeCap.Round,
+                    )
+                }
+                if (failed.isNotEmpty()) {
+                    InlineBanner(text = stringResource(R.string.import_search_failed, failed.joinToString()), error = true)
+                }
+                if (submitted.isNotBlank() && !pending && failed.isEmpty() && results.isEmpty()) {
+                    Caption(stringResource(R.string.no_results))
+                }
+                if (results.isNotEmpty()) {
+                    val order = if (sortBySeeds) R.string.import_sort_seeds else R.string.import_sort_default
+                    val nextOrder = if (sortBySeeds) R.string.import_sort_default else R.string.import_sort_seeds
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Caption(stringResource(order), Modifier.weight(1f))
+                        Tool(
+                            label = stringResource(nextOrder),
+                            onClick = { sortBySeeds = !sortBySeeds },
+                            icon = R.drawable.round_sort_24,
+                            active = sortBySeeds,
+                        )
+                    }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f, fill = false),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(results, key = { it.link }) { item ->
+                            SearchHit(item, onClick = { select(item) })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchHit(item: SearchResult, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .pressable(
+                fill = CardSurface,
+                shape = Corners,
+                border = BorderStroke(1.dp, Hairline.copy(alpha = 0.7f)),
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = item.title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Medium,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (item.tracker.isNotBlank()) {
+                StatusPill(text = item.tracker)
+            }
+            if (item.size.isNotBlank()) {
+                StatusPill(text = item.size)
+            }
+            StatusPill(
+                text = stringResource(R.string.seeds, item.seeds),
+                color = if (item.seeds > 0) OnOnlineContainer else Soft,
+                containerColor = if (item.seeds > 0) OnlineContainer else Control,
+            )
+        }
+    }
+}

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="updates_channel">CrabPlay updates</string>
+    <string name="updates_installed">CrabPlay %1$s</string>
+    <string name="updates_available">CrabPlay %1$s is available</string>
+    <string name="updates_open">Open the app to download the update.</string>
+    <string name="updates_server_available">CrabServer %1$s and CrabPlay %2$s are available</string>
+    <string name="updates_server_only">CrabServer %1$s is available</string>
+    <string name="updates_prompt">Both components are in one APK. Open Updates to start the download.</string>
+    <string name="updates_later">Later</string>
+    <string name="updates_source">Additional JSON URL (optional)</string>
+    <string name="updates_github">CrabPlay and the built-in server update together in one APK from GitHub Releases · Sheinices/CrabServer.</string>
+    <string name="updates_unpublished">There is no public Android release on GitHub yet.</string>
+    <string name="updates_partial">One source is unavailable. Showing results from the other source.</string>
+    <string name="updates_limited">Access is temporarily limited. Try again later.</string>
+    <string name="updates_bad_url">Enter an HTTPS URL without a username or password.</string>
+    <string name="updates_clear">Use GitHub only</string>
+    <string name="updates_save">Save and check</string>
+    <string name="updates_check">Check for updates</string>
+    <string name="updates_automatic">Check on launch and daily</string>
+    <string name="updates_auto_download">Download automatically on an unmetered network</string>
+    <string name="updates_ready">The update is verified and ready to install.</string>
+    <string name="updates_prepared">The %1$s build is downloaded and verified. Android will ask you to confirm installation.</string>
+    <string name="updates_install">Install</string>
+    <string name="updates_verifying">Verifying APK…</string>
+    <string name="updates_silent">New versions appear when you open the app. Allow notifications for background alerts.</string>
+    <string name="updates_checking">Checking for updates…</string>
+    <string name="updates_current">No newer version available.</string>
+    <string name="updates_verify">Build for %1$s. CrabPlay will check the file and signature, then Android will ask you to confirm installation.</string>
+    <string name="updates_allow">Allow installs from CrabPlay</string>
+    <string name="updates_download">Download and install</string>
+    <string name="updates_downloading">Downloading and verifying the APK…</string>
+    <string name="updates_invalid">Update verification failed. Check that the source matches this build and device.</string>
+    <string name="updates_failed">Unable to download the update. Check your URL, connection and available space.</string>
+    <string name="updates_blocked">The system blocked app installation.</string>
+</resources>

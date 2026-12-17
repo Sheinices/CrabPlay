@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name" translatable="false">CrabPlay</string>
+    <color name="background">#0D1016</color>
+    <color name="launcher">#10151F</color>
+    <color name="accent">#FF7336</color>
+
+    <style name="Theme.CrabPlay" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+</resources>

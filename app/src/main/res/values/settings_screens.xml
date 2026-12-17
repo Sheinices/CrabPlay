@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="server_self">Это адрес встроенного сервера. Выберите «На устройстве».</string>
+    <string name="notification_settings">Настройки уведомлений</string>
+    <string name="open_playlist">Открыть</string>
+</resources>
