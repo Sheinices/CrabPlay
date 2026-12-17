@@ -1,13 +1,13 @@
 <resources>
     <string name="page_updates">Updates</string>
     <string name="page_diagnostics">Diagnostics</string>
-    <string name="server_removed">Local server removed. Install it under Updates or connect to a remote server.</string>
-    <string name="server_packaged">Server code updates with CrabPlay. You can remove the local library and settings separately.</string>
+    <string name="server_removed">Install CrabServer on this device or connect to a remote server.</string>
+    <string name="server_packaged">The server installs and updates separately. CrabPlay keeps your library and settings.</string>
     <string name="remove_server">Remove server</string>
     <string name="install_server">Install server</string>
-    <string name="remove_local_warning">Stop the server and delete its local library, cache, settings and password? The bundled module stays in the APK for reinstallation.</string>
+    <string name="remove_local_warning">Stop CrabServer and delete its local library, cache, settings and password after Android confirmation?</string>
     <string name="components">Updates and ffprobe</string>
-    <string name="probe_details">Inspect formats, resolution and tracks in the file menu. Installed from CrabPlay without a network download.</string>
+    <string name="probe_details">Optional module for viewing media formats, resolution and tracks in the file menu.</string>
     <string name="install_probe">Install ffprobe</string>
     <string name="disable_probe">Disable ffprobe</string>
     <string name="probe_ready">ffprobe is ready</string>
@@ -40,4 +40,5 @@
     <string name="player_password">CrabPlay keeps your password private. Players that accept only URLs may ask you to sign in.</string>
     <string name="player_missing">Player unavailable. Choose another.</string>
     <string name="player_builtin">Built-in player</string>
+    <string name="enable_probe">Enable ffprobe</string>
 </resources>

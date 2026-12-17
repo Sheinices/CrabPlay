@@ -78,6 +78,7 @@ import kotlinx.coroutines.delay
 import org.crabplay.LibraryModel
 import org.crabplay.PlaybackRequest
 import org.crabplay.R
+import org.crabplay.updates.ModuleInstaller
 import org.crabplay.api.ApiException
 import org.crabplay.api.Torrent
 import org.crabplay.api.TorrentFile
@@ -182,6 +183,7 @@ internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, fi
         val wide = isTv || maxWidth >= 600.dp
         val shortLandscape = maxHeight < 430.dp
         PlayTheme(wide = wide, theme = "dark", isTv = isTv) {
+            ModuleInstaller(model)
             if (choice == "ask") {
                 Box(Modifier.fillMaxSize().background(BufferCanvas))
                 if (!cancelled) PlayerPicker(model, false, cancel) { choice = it }

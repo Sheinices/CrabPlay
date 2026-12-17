@@ -4,9 +4,10 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
-import androidx.core.content.pm.PackageInfoCompat
 import org.crabplay.BuildConfig
+import java.io.DataInputStream
 import java.io.File
+import java.io.IOException
 
 internal const val MODULE_API = 1
 internal const val API_KEY = "org.crabplay.MODULE_API"
@@ -55,14 +56,14 @@ internal fun Context.installedModule(kind: ModuleKind): InstalledModule? {
         null
     } catch (_: SecurityException) {
         null
-    } catch (_: java.io.IOException) {
+    } catch (_: IOException) {
         null
     }
 }
 
 private fun matchesProcess(library: File): Boolean {
     val header = ByteArray(20)
-    library.inputStream().use { java.io.DataInputStream(it).readFully(header) }
+    DataInputStream(library.inputStream()).use { it.readFully(header) }
     return elfAbi(header) in processAbis()
 }
 

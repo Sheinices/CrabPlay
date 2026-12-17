@@ -6,7 +6,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,39 +32,42 @@ internal fun UpdatePrompt(model: LibraryModel, visible: Boolean) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val store = remember(context) { UpdateStore(context.applicationContext) }
-    var available by remember { mutableStateOf<Release?>(null) }
-    var dismissed by rememberSaveable { mutableLongStateOf(0L) }
+    var available by remember { mutableStateOf(emptyList<Release>()) }
+    var dismissed by rememberSaveable { mutableStateOf("") }
 
     LaunchedEffect(owner, store) {
         store.schedule()
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            if (model.page != Page.Library || !store.automatic) return@repeatOnLifecycle
+            if (model.page != Page.Library || !store.automatic || model.moduleRequest != null) return@repeatOnLifecycle
             val update = try {
-                store.check(store.source, onOpen = true)?.release
+                store.check(store.source, onOpen = true)?.releases?.values.orEmpty()
             } catch (_: IOException) {
                 // A failed startup check should never interrupt the library or playback.
-                store.cached?.takeIf(store::isReady)
+                store.catalog.releases.values.filter(store::isReady)
             }
-            available = update?.takeIf { it.available && model.page == Page.Library }
+            available = update.filter { context.canUpgrade(it) && model.page == Page.Library }
         }
     }
 
-    val release = available ?: return
-    if (!visible || release.versionCode == dismissed || !store.automatic || release != store.cached) return
+    if (!visible || available.isEmpty() || !store.automatic || model.moduleRequest != null) return
+    val current = store.catalog.releases
+    val pending = available.filter { current[it.kind] == it && context.canUpgrade(it) }
+    val token = pending.joinToString { it.sha256 }
+    if (pending.isEmpty() || dismissed == token) return
     val focus = remember { FocusRequester() }
-    val dismiss = { dismissed = release.versionCode }
+    val dismiss = { dismissed = token }
     AlertDialog(
         onDismissRequest = dismiss,
         containerColor = Panel,
         shape = CardCorners,
         title = {
             Text(
-                text = context.updateTitle(release, model.localInstalled),
+                text = pending.joinToString("\n") { context.updateTitle(it) },
                 style = MaterialTheme.typography.titleLarge,
             )
         },
         text = {
-            val message = if (store.isReady(release)) R.string.updates_ready else R.string.updates_prompt
+            val message = if (pending.all(store::isReady)) R.string.updates_ready else R.string.updates_prompt
             Text(stringResource(message))
         },
         dismissButton = {

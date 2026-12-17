@@ -1,5 +1,11 @@
 package org.crabplay.ui
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,17 +29,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
-import org.crabplay.BuildConfig
 import org.crabplay.LibraryModel
 import org.crabplay.Page
 import org.crabplay.R
 import org.crabplay.api.ServerLogin
 import org.crabplay.server.localPorts
+import org.crabplay.updates.ModuleKind
+import org.crabplay.updates.UpdateCheck
+import org.crabplay.updates.installedModule
 import java.io.IOException
 
 // Passwords live in the current form only. Do not put them in the saved state bundle.
@@ -226,9 +235,18 @@ internal fun LocalOptions(model: LibraryModel, editable: Boolean) {
 }
 
 @Composable
-internal fun LocalComponents(model: LibraryModel) {
+internal fun LocalComponents(model: LibraryModel, catalog: UpdateCheck) {
     val enabled = !model.busy && !model.connecting
     var removing by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val uninstall = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK && context.installedModule(ModuleKind.SERVER) == null) {
+            model.removeServer()
+        }
+        model.refreshModules()
+    }
+    val server = model.serverModule
+    val probe = model.probeModule
 
     SectionHeader(R.string.local_server)
     SurfaceGroup(padding = 16.dp, spacing = 12.dp) {
@@ -238,7 +256,10 @@ internal fun LocalComponents(model: LibraryModel) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("CrabServer ${BuildConfig.SERVER_VERSION}", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    text = server?.let { "CrabServer ${it.versionName}" } ?: "CrabServer",
+                    style = MaterialTheme.typography.titleLarge,
+                )
             }
             StatusPill(
                 text = stringResource(if (model.localInstalled) R.string.status_on else R.string.status_off),
@@ -256,6 +277,16 @@ internal fun LocalComponents(model: LibraryModel) {
                 enabled = enabled,
             )
         } else {
+            val update = catalog.releases[ModuleKind.SERVER]
+            if (update != null && server != null && update.versionCode > server.versionCode) {
+                Action(
+                    stringResource(R.string.module_update, update.versionName),
+                    model::installServer,
+                    Modifier.fillMaxWidth(),
+                    primary = true,
+                    enabled = enabled,
+                )
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Action(
                     stringResource(R.string.server),
@@ -282,7 +313,14 @@ internal fun LocalComponents(model: LibraryModel) {
             destructive = true,
         ) {
             removing = false
-            model.removeServer()
+            val uri = Uri.fromParts("package", ModuleKind.SERVER.packageId, null)
+            try {
+                uninstall.launch(Intent(Intent.ACTION_DELETE, uri).putExtra(Intent.EXTRA_RETURN_RESULT, true))
+            } catch (_: ActivityNotFoundException) {
+                model.message = R.string.no_handler
+            } catch (_: SecurityException) {
+                model.message = R.string.updates_blocked
+            }
         }
     }
 
@@ -306,7 +344,7 @@ internal fun LocalComponents(model: LibraryModel) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                text = "ffprobe · FFmpeg 9.1",
+                text = probe?.let { "ffprobe · FFmpeg ${it.versionName}" } ?: "ffprobe",
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f),
             )
@@ -333,6 +371,16 @@ internal fun LocalComponents(model: LibraryModel) {
             }
         }
         Caption(stringResource(R.string.probe_details))
+        val update = catalog.releases[ModuleKind.PROBE]
+        if (update != null && probe != null && update.versionCode > probe.versionCode) {
+            Action(
+                stringResource(R.string.module_update, update.versionName),
+                { model.moduleRequest = ModuleKind.PROBE },
+                Modifier.fillMaxWidth(),
+                primary = true,
+                enabled = enabled,
+            )
+        }
         if (model.ffprobe && available == false) {
             InlineBanner(text = stringResource(R.string.probe_failed), error = true)
         } else if (model.ffprobe && available == null && client == null) {
@@ -341,8 +389,13 @@ internal fun LocalComponents(model: LibraryModel) {
         if (client != null) {
             Caption(stringResource(R.string.restart_hint))
         }
+        val probeAction = when {
+            model.ffprobe -> R.string.disable_probe
+            probe != null -> R.string.enable_probe
+            else -> R.string.install_probe
+        }
         Action(
-            label = stringResource(if (model.ffprobe) R.string.disable_probe else R.string.install_probe),
+            label = stringResource(probeAction),
             onClick = { model.enableProbe(!model.ffprobe) },
             modifier = Modifier.fillMaxWidth(),
             primary = !model.ffprobe,

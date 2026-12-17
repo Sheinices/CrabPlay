@@ -72,9 +72,7 @@ internal class UpdateStore(private val context: Context) {
     private val revision: Long
         get() = prefs.getLong("revision", 0L)
     val catalog: UpdateCheck
-        get() = cachedCatalog(prefs.getString("manifest", null), processAbis())
-    val cached: Release?
-        get() = catalog.release
+        get() = cachedCatalog(prefs.getString("catalog", null), processAbis())
 
     fun configure(address: String, enabled: Boolean, download: Boolean): Unit = synchronized(updateLock) {
         val changed = source != address
@@ -116,7 +114,7 @@ internal class UpdateStore(private val context: Context) {
     suspend fun check(address: String, onOpen: Boolean = false): UpdateCheck? = checks.withLock {
         val start = revision
         if (source != address || (onOpen && !automatic)) return@withLock null
-        val lastCheck = prefs.getLong("checked", 0L)
+        val lastCheck = prefs.getLong("catalogChecked", 0L)
         if (onOpen && isRecentCheck(lastCheck, System.currentTimeMillis())) {
             return@withLock catalog
         }
@@ -126,8 +124,10 @@ internal class UpdateStore(private val context: Context) {
             if (start != revision || source != address) return@synchronized null
             val previous = catalog.releases
             prefs.edit {
-                putString("manifest", result.manifest)
-                putLong("checked", System.currentTimeMillis())
+                remove("manifest")
+                remove("checked")
+                putString("catalog", result.manifest)
+                putLong("catalogChecked", System.currentTimeMillis())
                 for (kind in ModuleKind.entries) {
                     if (previous[kind] != result.releases[kind]) remove("ready." + kind.key)
                 }

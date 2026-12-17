@@ -81,6 +81,7 @@ import org.crabplay.ImportDraft
 import org.crabplay.LibraryModel
 import org.crabplay.Page
 import org.crabplay.R
+import org.crabplay.updates.ModuleInstaller
 import org.crabplay.updates.UpdatePrompt
 import org.crabplay.updates.UpdatesScreen
 
@@ -226,7 +227,7 @@ fun CrabPlay(model: LibraryModel) {
                                 },
                                 onExit = requestExit,
                             )
-                            Page.Updates -> UpdatesScreen(model.localInstalled) { LocalComponents(model) }
+                            Page.Updates -> UpdatesScreen { LocalComponents(model, it) }
                             Page.Diagnostics -> org.crabplay.diagnostics.DiagnosticsScreen(model)
                         }
                     }
@@ -280,6 +281,7 @@ fun CrabPlay(model: LibraryModel) {
                 }
             }
 
+            ModuleInstaller(model)
             UpdatePrompt(model, visible = page == Page.Library && !exit && !playlist && !searching)
             if (playlist && client != null) {
                 Playlist(client.baseUrl) { playlist = false }

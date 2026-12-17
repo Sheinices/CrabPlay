@@ -9,8 +9,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.io.IOException
 
-internal const val GITHUB_RELEASES = "https://api.github.com/repos/Sheinices/CrabServer/releases?per_page=20"
-private const val DOWNLOADS = "https://github.com/Sheinices/CrabServer/releases/download/"
+internal const val CLIENT_RELEASES = "https://api.github.com/repos/Sheinices/CrabPlay/releases?per_page=20"
+internal const val SERVER_RELEASES = "https://api.github.com/repos/Sheinices/CrabServer/releases?per_page=20"
 private const val INDEX_LIMIT = 2L * 1024 * 1024
 private const val MANIFEST_LIMIT = 64L * 1024
 private val apkName = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,199}\\.apk")
@@ -51,9 +51,30 @@ internal data class UpdateCheck(
         }
 }
 
-private data class GitHubRelease(val tag: String, val assets: Map<String, String?>) {
+private enum class Repository(
+    val index: String,
+    val downloads: String,
+    val components: Set<ModuleKind>,
+) {
+    CLIENT(
+        CLIENT_RELEASES,
+        "https://github.com/Sheinices/CrabPlay/releases/download/",
+        setOf(ModuleKind.CLIENT),
+    ),
+    SERVER(
+        SERVER_RELEASES,
+        "https://github.com/Sheinices/CrabServer/releases/download/",
+        setOf(ModuleKind.SERVER, ModuleKind.PROBE),
+    ),
+}
+
+private data class GitHubRelease(
+    val repository: Repository,
+    val tag: String,
+    val assets: Map<String, String?>,
+) {
     fun url(name: String): String {
-        return DOWNLOADS.toHttpUrl().newBuilder()
+        return repository.downloads.toHttpUrl().newBuilder()
             .addPathSegment(tag)
             .addPathSegment(name)
             .build()
@@ -79,7 +100,7 @@ private data class GitHubRelease(val tag: String, val assets: Map<String, String
     }
 }
 
-private fun androidReleases(index: String): List<GitHubRelease> {
+private fun androidReleases(repository: Repository, index: String): List<GitHubRelease> {
     val results = mutableListOf<GitHubRelease>()
     for (item in updateJson.fromJson(index, JsonArray::class.java)) {
         val release = item.asJsonObject
@@ -94,7 +115,7 @@ private fun androidReleases(index: String): List<GitHubRelease> {
                 asset.get("name").asString to digest
             }
         if ("updates.json" in assets && assets.keys.any(apkName::matches)) {
-            results.add(GitHubRelease(tag, assets))
+            results.add(GitHubRelease(repository, tag, assets))
         }
     }
     return results
@@ -104,12 +125,13 @@ private fun parseCatalog(
     json: String,
     packageId: String,
     abis: List<String>,
+    components: Collection<ModuleKind> = ModuleKind.entries,
     github: GitHubRelease? = null,
 ): UpdateCheck {
     val root = updateJson.fromJson(json, JsonObject::class.java)
     val releases = mutableMapOf<ModuleKind, Release>()
     var partial = false
-    for (kind in ModuleKind.entries) {
+    for (kind in components) {
         val client = kind == ModuleKind.CLIENT
         if (!root.has(if (client) "packageId" else kind.key)) continue
         try {
@@ -139,53 +161,72 @@ internal fun cachedCatalog(json: String?, abis: List<String>): UpdateCheck {
     }
 }
 
+private suspend fun repositoryUpdates(
+    repository: Repository,
+    packageId: String,
+    abis: List<String>,
+    fetch: suspend (String, Long) -> String,
+): UpdateCheck {
+    val index = fetch(repository.index, INDEX_LIMIT)
+    val results = mutableMapOf<ModuleKind, Release>()
+    var partial = false
+    for (tag in androidReleases(repository, index)) {
+        if (results.keys.containsAll(repository.components)) break
+        // A server release may omit ffprobe. Keep looking for its last stable package.
+        try {
+            val json = fetch(tag.url("updates.json"), MANIFEST_LIMIT)
+            val catalog = parseCatalog(json, packageId, abis, repository.components, tag)
+            partial = partial || catalog.partial
+            for ((kind, release) in catalog.releases) {
+                results.putIfAbsent(kind, release)
+            }
+        } catch (_: InvalidUpdate) {
+            partial = true
+        } catch (error: IOException) {
+            if (results.isEmpty()) throw error
+            partial = true
+            break
+        }
+    }
+    if (results.isEmpty() && partial) throw InvalidUpdate()
+    return UpdateCheck(results, partial)
+}
+
+private suspend fun checkSource(block: suspend () -> UpdateCheck): Result<UpdateCheck> {
+    return try {
+        Result.success(block())
+    } catch (error: IOException) {
+        Result.failure(error)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: RuntimeException) {
+        Result.failure(InvalidUpdate())
+    }
+}
+
 internal suspend fun findUpdates(
     address: String,
     packageId: String,
     abis: List<String>,
     fetch: suspend (String, Long) -> String = ::fetchDocument,
 ): UpdateCheck = withContext(Dispatchers.IO) {
-    suspend fun check(github: Boolean): Result<UpdateCheck> {
-        return try {
-            if (!github) {
-                return Result.success(parseCatalog(fetch(address, MANIFEST_LIMIT), packageId, abis))
-            }
-            val results = mutableMapOf<ModuleKind, Release>()
-            var partial = false
-            val tags = androidReleases(fetch(GITHUB_RELEASES, INDEX_LIMIT))
-            for (tag in tags) {
-                if (results.size == ModuleKind.entries.size) break
-                // Releases for desktop, client, server and ffprobe may be published separately.
-                val json = fetch(tag.url("updates.json"), MANIFEST_LIMIT)
-                try {
-                    val catalog = parseCatalog(json, packageId, abis, tag)
-                    partial = partial || catalog.partial
-                    for ((kind, release) in catalog.releases) {
-                        results.putIfAbsent(kind, release)
-                    }
-                } catch (_: InvalidUpdate) {
-                    partial = true
-                }
-            }
-            if (results.isEmpty() && partial) throw InvalidUpdate()
-            Result.success(UpdateCheck(results, partial))
-        } catch (error: IOException) {
-            Result.failure(error)
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: RuntimeException) {
-            Result.failure(InvalidUpdate())
-        }
+    val repositories = Repository.entries.map { repo ->
+        async { checkSource { repositoryUpdates(repo, packageId, abis, fetch) } }
     }
-
-    if (address.isEmpty()) return@withContext check(github = true).getOrThrow()
-    val github = async { check(github = true) }
-    val custom = check(github = false)
-    val official = github.await()
-    val sources = listOfNotNull(official.getOrNull(), custom.getOrNull())
+    val mirror = if (address.isNotEmpty()) {
+        checkSource {
+            val json = fetch(address, MANIFEST_LIMIT)
+            parseCatalog(json, packageId, abis, Repository.CLIENT.components)
+        }
+    } else {
+        null
+    }
+    val checks = repositories.map { it.await() } + listOfNotNull(mirror)
+    val sources = checks.mapNotNull { it.getOrNull() }
     val selected = sources.flatMap { it.releases.values }
         .groupBy { it.kind }
         .mapValues { (_, options) -> options.maxBy { it.versionCode } }
-    if (selected.isEmpty()) return@withContext custom.getOrThrow()
-    UpdateCheck(selected, sources.size < 2 || sources.any { it.partial })
+    val failure = checks.firstNotNullOfOrNull { it.exceptionOrNull() }
+    if (selected.isEmpty() && failure != null) throw failure
+    UpdateCheck(selected, failure != null || sources.any { it.partial })
 }

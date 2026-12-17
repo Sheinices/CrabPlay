@@ -1,13 +1,13 @@
 <resources>
     <string name="page_updates">Обновления</string>
     <string name="page_diagnostics">Диагностика</string>
-    <string name="server_removed">Локальный сервер удалён. Установите его в разделе «Обновления» или подключитесь к удалённому серверу.</string>
-    <string name="server_packaged">Код сервера обновляется вместе с CrabPlay. Локальную библиотеку и настройки можно удалить отдельно.</string>
+    <string name="server_removed">Для просмотра на этом устройстве установите CrabServer или подключитесь к удалённому серверу.</string>
+    <string name="server_packaged">Сервер устанавливается и обновляется отдельно. Библиотека и настройки хранятся в CrabPlay.</string>
     <string name="remove_server">Удалить сервер</string>
     <string name="install_server">Установить сервер</string>
-    <string name="remove_local_warning">Остановить сервер и удалить его библиотеку, кэш, настройки и пароль с этого устройства? Встроенный модуль останется в APK для повторной установки.</string>
+    <string name="remove_local_warning">Остановить CrabServer и удалить его библиотеку, кэш, настройки и пароль после подтверждения в Android?</string>
     <string name="components">Обновления и ffprobe</string>
-    <string name="probe_details">Показывает формат, разрешение и дорожки через меню файла. Устанавливается из комплекта CrabPlay без загрузки из сети.</string>
+    <string name="probe_details">Дополнительный модуль для просмотра формата, разрешения и дорожек в меню файла.</string>
     <string name="install_probe">Установить ffprobe</string>
     <string name="disable_probe">Отключить ffprobe</string>
     <string name="probe_ready">ffprobe доступен</string>
@@ -40,4 +40,5 @@
     <string name="player_password">CrabPlay не передаёт пароль плееру. Если плеер принимает только ссылки, он может запросить пароль.</string>
     <string name="player_missing">Плеер недоступен. Выберите другой.</string>
     <string name="player_builtin">Встроенный плеер</string>
+    <string name="enable_probe">Включить ffprobe</string>
 </resources>

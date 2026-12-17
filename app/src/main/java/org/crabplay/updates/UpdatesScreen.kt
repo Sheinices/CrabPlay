@@ -57,15 +57,14 @@ import org.crabplay.ui.ToggleOption
 import java.io.IOException
 
 @Composable
-fun UpdatesScreen(localInstalled: Boolean, components: @Composable () -> Unit) {
+internal fun UpdatesScreen(components: @Composable (UpdateCheck) -> Unit) {
     Form {
-        AppUpdate(localInstalled)
-        components()
+        AppUpdate(components)
     }
 }
 
 @Composable
-private fun AppUpdate(localInstalled: Boolean) {
+private fun AppUpdate(components: @Composable (UpdateCheck) -> Unit) {
     val context = LocalContext.current
     val store = remember(context) { UpdateStore(context.applicationContext) }
     val scope = rememberCoroutineScope()
@@ -74,7 +73,8 @@ private fun AppUpdate(localInstalled: Boolean) {
     var address by rememberSaveable { mutableStateOf(saved) }
     var automatic by remember { mutableStateOf(store.automatic) }
     var download by remember { mutableStateOf(store.autoDownload) }
-    var release by remember { mutableStateOf(store.cached) }
+    var catalog by remember { mutableStateOf(store.catalog) }
+    val release = catalog.release
     var ready by remember { mutableStateOf(release?.let(store::isReady) == true) }
     var canInstall by remember { mutableStateOf(context.canInstall()) }
     var notify by remember { mutableStateOf(context.notificationsAllowed()) }
@@ -90,8 +90,8 @@ private fun AppUpdate(localInstalled: Boolean) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         canInstall = context.canInstall()
         notify = context.notificationsAllowed()
-        release = store.cached
-        ready = release?.let(store::isReady) == true
+        catalog = store.catalog
+        ready = catalog.release?.let(store::isReady) == true
     }
 
     fun runTask(message: Int, action: suspend () -> Unit) {
@@ -125,11 +125,11 @@ private fun AppUpdate(localInstalled: Boolean) {
     fun checkNow() {
         runTask(R.string.updates_checking) {
             val result = store.check(saved) ?: return@runTask
-            release = result.release
+            catalog = result
             ready = result.release?.let(store::isReady) == true
             info = when {
                 result.partial -> R.string.updates_partial
-                result.release == null -> R.string.updates_unpublished
+                result.releases.isEmpty() -> R.string.updates_unpublished
                 else -> 0
             }
         }
@@ -147,7 +147,7 @@ private fun AppUpdate(localInstalled: Boolean) {
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
             )
-            StatusPill(text = "CrabServer ${BuildConfig.SERVER_VERSION}")
+            StatusPill(text = "GitHub")
         }
         Caption(stringResource(R.string.updates_github))
         Action(
@@ -190,7 +190,7 @@ private fun AppUpdate(localInstalled: Boolean) {
         val update = release
         if (!changed && update != null && !busy) {
             GroupDivider(inset = 0.dp)
-            if (!update.available && status == 0) {
+            if (!update.available && status == 0 && !catalog.partial) {
                 StatusPill(
                     text = stringResource(R.string.updates_current),
                     color = OnOnlineContainer,
@@ -198,7 +198,7 @@ private fun AppUpdate(localInstalled: Boolean) {
                 )
             } else if (update.available) {
                 Text(
-                    text = context.updateTitle(update, localInstalled),
+                    text = context.updateTitle(update),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Caption(stringResource(if (ready) R.string.updates_prepared else R.string.updates_verify, update.abi))
@@ -240,6 +240,8 @@ private fun AppUpdate(localInstalled: Boolean) {
             }
         }
     }
+
+    components(catalog)
 
     SurfaceGroup(padding = 16.dp, spacing = 12.dp) {
         ToggleOption(R.string.updates_automatic, automatic, !busy) {
@@ -283,7 +285,7 @@ private fun AppUpdate(localInstalled: Boolean) {
                     download = false
                     store.configure(url, automatic, download)
                     saved = url
-                    release = null
+                    catalog = UpdateCheck()
                     ready = false
                     checkNow()
                 },
@@ -295,6 +297,6 @@ private fun AppUpdate(localInstalled: Boolean) {
     }
 }
 
-private fun Context.canInstall(): Boolean {
+internal fun Context.canInstall(): Boolean {
     return Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
 }

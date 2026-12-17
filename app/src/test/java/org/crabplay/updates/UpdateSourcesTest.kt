@@ -1,7 +1,10 @@
 package org.crabplay.updates
 
+import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -15,13 +18,15 @@ import java.util.zip.ZipOutputStream
 class UpdateSourcesTest {
     private val digest = "f1".repeat(32)
     private val apk = "CrabPlay-1.1.4-universal.apk"
-    private val directory = "https://github.com/Sheinices/CrabServer/releases/download/v0.2.10"
+    private val directory = "https://github.com/Sheinices/CrabPlay/releases/download/v1.1.4"
+    private val serverDownloads = "https://github.com/Sheinices/CrabServer/releases/download"
+    private val serverDirectory = "$serverDownloads/server-2"
     private val source = "https://example.org/updates.json"
     private val stable = """
         {
           "draft": false,
           "prerelease": false,
-          "tag_name": "v0.2.10",
+          "tag_name": "v1.1.4",
           "assets": [
             {"name": "updates.json", "state": "uploaded"},
             {"name": "$apk", "state": "uploaded", "digest": "sha256:$digest"}
@@ -41,6 +46,7 @@ class UpdateSourcesTest {
     private val custom = client.replace(apk, "https://example.org/$apk")
     private val serverApk = "CrabServer-0.2.10-arm64-v8a.apk"
     private val probeApk = "ffprobe-9.1-arm64-v8a.apk"
+    private val serverTag = stable.replace(apk, serverApk).replace("v1.1.4", "server-2")
     private val server = """
         {
           "server": {
@@ -65,32 +71,85 @@ class UpdateSourcesTest {
     """.trimIndent()
     private val abis = listOf("arm64-v8a")
 
+    private fun combine(app: String, vararg modules: String): String {
+        val root = JsonParser.parseString(app).asJsonObject
+        for (module in modules) {
+            for ((key, value) in JsonParser.parseString(module).asJsonObject.entrySet()) {
+                root.add(key, value)
+            }
+        }
+        return root.toString()
+    }
+
+    private fun withAssets(tag: String, vararg names: String): String {
+        val release = JsonParser.parseString(tag).asJsonObject
+        val assets = release.getAsJsonArray("assets")
+        for (name in names) {
+            val asset = """{"name":"$name","state":"uploaded","digest":"sha256:$digest"}"""
+            assets.add(JsonParser.parseString(asset))
+        }
+        return release.toString()
+    }
+
     private fun check(
         index: String = "[$stable]",
         json: String = client,
+        serverIndex: String = "[]",
+        serverJson: String = server,
         mirror: String? = null,
         otherTags: Map<String, String> = emptyMap(),
+        failures: Map<String, Int> = emptyMap(),
     ) = runBlocking {
         val address = if (mirror == null) "" else source
+        val manifests = otherTags + mapOf(
+            "$directory/updates.json" to json,
+            "$serverDirectory/updates.json" to serverJson,
+        )
         findUpdates(address, "org.crabplay", abis) { url, limit ->
+            failures[url]?.let { throw UpdateHttpError(it) }
             when (url) {
-                GITHUB_RELEASES -> index
+                CLIENT_RELEASES -> index
+                SERVER_RELEASES -> serverIndex
                 source -> requireNotNull(mirror)
                 else -> {
                     assertEquals(65536L, limit)
-                    if (url == "$directory/updates.json") {
-                        json
-                    } else {
-                        otherTags[url] ?: error("Unexpected URL: $url")
-                    }
+                    manifests[url] ?: throw AssertionError("Unexpected URL: $url")
                 }
             }
         }
     }
 
     @Test
+    fun queriesBothOfficialRepositoriesInParallelEvenWhenNoReleasesExist() = runBlocking {
+        val repos = "https://api.github.com/repos/Sheinices"
+        assertEquals("$repos/CrabPlay/releases", CLIENT_RELEASES.substringBefore('?'))
+        assertEquals("$repos/CrabServer/releases", SERVER_RELEASES.substringBefore('?'))
+        val clientStarted = CompletableDeferred<Unit>()
+        val serverStarted = CompletableDeferred<Unit>()
+        val result = withTimeout(5_000) {
+            findUpdates("", "org.crabplay", abis) { url, _ ->
+                when (url) {
+                    CLIENT_RELEASES -> {
+                        clientStarted.complete(Unit)
+                        serverStarted.await()
+                    }
+                    SERVER_RELEASES -> {
+                        serverStarted.complete(Unit)
+                        clientStarted.await()
+                    }
+                    else -> throw AssertionError("Unexpected URL: $url")
+                }
+                "[]"
+            }
+        }
+        assertTrue(clientStarted.isCompleted)
+        assertTrue(serverStarted.isCompleted)
+        assertEquals(UpdateCheck(), result)
+    }
+
+    @Test
     fun skipsDraftsPreviewsAndDesktopReleasesAndKeepsTheExactTagInCache() {
-        val other = stable.replace("v0.2.10", "newer-tag")
+        val other = stable.replace("v1.1.4", "newer-tag")
         val draft = other.replace("\"draft\": false", "\"draft\": true")
         val preview = other.replace("\"prerelease\": false", "\"prerelease\": true")
         val desktop = other.replace(apk, "CrabServer-linux-amd64.tar.gz")
@@ -116,14 +175,14 @@ class UpdateSourcesTest {
 
     @Test
     fun separateTagsForEachPackageSurviveTheCacheRoundTrip() {
-        val serverTag = stable.replace(apk, serverApk).replace("v0.2.10", "server-2")
-        val probeTag = stable.replace(apk, probeApk).replace("v0.2.10", "probe-1")
-        val serverDirectory = directory.replace("v0.2.10", "server-2")
-        val probeDirectory = directory.replace("v0.2.10", "probe-1")
+        val olderServerTag = serverTag.replace("server-2", "server-1")
+        val probeTag = serverTag.replace(serverApk, probeApk).replace("server-2", "probe-1")
+        val olderDirectory = "$serverDownloads/server-1"
+        val probeDirectory = "$serverDownloads/probe-1"
         val result = check(
-            index = "[$serverTag, $stable, $probeTag]",
+            serverIndex = "[$serverTag, $olderServerTag, $probeTag]",
             otherTags = mapOf(
-                "$serverDirectory/updates.json" to server,
+                "$olderDirectory/updates.json" to server.replace("Code\": 2", "Code\": 1"),
                 "$probeDirectory/updates.json" to probe,
             ),
         )
@@ -140,7 +199,7 @@ class UpdateSourcesTest {
 
     @Test
     fun standaloneServerManifestWorksWithoutAClientOrProbe() {
-        val result = check(index = "[" + stable.replace(apk, serverApk) + "]", json = server)
+        val result = check(index = "[]", serverIndex = "[$serverTag]")
         assertNull(result.release)
         assertEquals(setOf(ModuleKind.SERVER), result.releases.keys)
         assertEquals(result, cachedCatalog(result.manifest, abis))
@@ -150,12 +209,48 @@ class UpdateSourcesTest {
     }
 
     @Test
-    fun incompatibleModuleDoesNotBlockTheClient() {
-        val mixed = client.dropLast(1) + "," + server.drop(1)
-        val result = check(json = mixed)
+    fun missingModuleAssetDoesNotBlockTheClient() {
+        val result = check(serverIndex = "[$serverTag]", serverJson = probe)
         assertTrue(result.partial)
         assertEquals(setOf(ModuleKind.CLIENT), result.releases.keys)
         assertEquals(result.releases, cachedCatalog(result.manifest, abis).releases)
+    }
+
+    @Test
+    fun rejectsCatalogsThatOfferOnlyPackagesFromTheOtherRepository() {
+        assertThrows(InvalidUpdate::class.java) {
+            check(index = "[${withAssets(stable, serverApk, probeApk)}]", json = combine(server, probe))
+        }
+        assertThrows(InvalidUpdate::class.java) {
+            check(index = "[]", serverIndex = "[${withAssets(serverTag, apk)}]", serverJson = client)
+        }
+        assertThrows(InvalidUpdate::class.java) {
+            check(index = "[]", mirror = server.replace(serverApk, "https://example.org/$serverApk"))
+        }
+    }
+
+    @Test
+    fun ignoresForeignEntriesEvenWithValidAssetsAndHigherVersionCodes() {
+        val newerServer = server.replace("Code\": 2", "Code\": 77")
+        val newerProbe = probe.replace("Code\": 1", "Code\": 88")
+        val newerClient = client.replace("Code\": 6", "Code\": 99")
+        val result = check(
+            index = "[${withAssets(stable, serverApk, probeApk)}]",
+            json = combine(client, newerServer, newerProbe),
+            serverIndex = "[${withAssets(serverTag, apk, probeApk)}]",
+            serverJson = combine(newerClient, server, probe),
+        )
+        assertFalse(result.partial)
+        val app = result.releases.getValue(ModuleKind.CLIENT)
+        val engine = result.releases.getValue(ModuleKind.SERVER)
+        val ffprobe = result.releases.getValue(ModuleKind.PROBE)
+        assertEquals(6L, app.versionCode)
+        assertEquals(2L, engine.versionCode)
+        assertEquals(1L, ffprobe.versionCode)
+        assertEquals("$directory/$apk", app.apk.toString())
+        assertEquals("$serverDirectory/$serverApk", engine.apk.toString())
+        assertEquals("$serverDirectory/$probeApk", ffprobe.apk.toString())
+        assertEquals(result, cachedCatalog(result.manifest, abis))
     }
 
     @Test
@@ -207,16 +302,51 @@ class UpdateSourcesTest {
     }
 
     @Test
-    fun keepsTheWorkingSourceIfTheOtherSourceIsUnavailable() {
+    fun oneErrorAndAnEmptyRepositoryPreserveTheOriginalFailure() {
+        for (failing in listOf(CLIENT_RELEASES, SERVER_RELEASES)) {
+            val error = assertThrows(UpdateHttpError::class.java) {
+                check(index = "[]", failures = mapOf(failing to 429))
+            }
+            assertEquals(429, error.status)
+        }
+    }
+
+    @Test
+    fun keepsAvailablePackagesIfTheOtherRepositoryFails() {
+        val clientOnly = check(failures = mapOf(SERVER_RELEASES to 403))
+        assertTrue(clientOnly.partial)
+        assertEquals(setOf(ModuleKind.CLIENT), clientOnly.releases.keys)
+        assertEquals("$directory/$apk", clientOnly.release?.apk.toString())
+
+        val serverOnly = check(
+            serverIndex = "[$serverTag]",
+            failures = mapOf("$directory/updates.json" to 404),
+        )
+        assertTrue(serverOnly.partial)
+        assertEquals(setOf(ModuleKind.SERVER), serverOnly.releases.keys)
+        val engine = serverOnly.releases.getValue(ModuleKind.SERVER)
+        assertEquals("$serverDirectory/$serverApk", engine.apk.toString())
+    }
+
+    @Test
+    fun keepsServerWhenFetchingAnOlderProbeTagFails() {
+        val probeTag = serverTag.replace(serverApk, probeApk).replace("server-2", "probe-1")
+        val result = check(
+            index = "[]",
+            serverIndex = "[$serverTag, $probeTag]",
+            failures = mapOf("$serverDownloads/probe-1/updates.json" to 503),
+        )
+        assertTrue(result.partial)
+        assertEquals(setOf(ModuleKind.SERVER), result.releases.keys)
+        assertEquals(2L, result.releases.getValue(ModuleKind.SERVER).versionCode)
+    }
+
+    @Test
+    fun keepsTheWorkingClientSourceIfTheOtherSourceIsUnavailable() {
         val result = check(mirror = "{}")
         assertTrue(result.partial)
         assertEquals("$directory/$apk", result.release?.apk.toString())
-        val fallback = runBlocking {
-            findUpdates(source, "org.crabplay", emptyList()) { url, _ ->
-                if (url == GITHUB_RELEASES) throw UpdateHttpError(404)
-                custom
-            }
-        }
+        val fallback = check(mirror = custom, failures = mapOf(CLIENT_RELEASES to 404))
         assertTrue(fallback.partial)
         assertEquals("https://example.org/$apk", fallback.release?.apk.toString())
         assertNull(fallback.release?.serverVersion)
@@ -230,23 +360,22 @@ class UpdateSourcesTest {
     }
 
     @Test
-    fun selectsVersionCodesIndependentlyForClientAndServer() {
-        val github = stable.replace("\"assets\": [", """
-            "assets": [
-              {"name": "$serverApk", "state": "uploaded", "digest": "sha256:$digest"},
-        """.trimIndent())
-        val combined = client.dropLast(1) + "," + server.drop(1)
+    fun mirrorCanUpgradeTheClientButCannotReplaceOrAddNativeModules() {
         val newerClient = custom.replace("Code\": 6", "Code\": 7")
-        val olderServer = server.replace("Code\": 2", "Code\": 1")
+        val newerServer = server.replace("Code\": 2", "Code\": 77")
             .replace(serverApk, "https://example.org/$serverApk")
-        val mirror = newerClient.dropLast(1) + "," + olderServer.drop(1)
-        val result = check(index = "[$github]", json = combined, mirror = mirror)
+        val mirrorProbe = probe.replace(probeApk, "https://example.org/$probeApk")
+        val result = check(
+            serverIndex = "[$serverTag]",
+            mirror = combine(newerClient, newerServer, mirrorProbe),
+        )
         assertFalse(result.partial)
         assertEquals(7L, result.release?.versionCode)
         assertEquals("https://example.org/$apk", result.release?.apk.toString())
         val selected = result.releases.getValue(ModuleKind.SERVER)
         assertEquals(2L, selected.versionCode)
-        assertEquals("$directory/$serverApk", selected.apk.toString())
+        assertEquals("$serverDirectory/$serverApk", selected.apk.toString())
+        assertNull(result.releases[ModuleKind.PROBE])
     }
 
     @Test

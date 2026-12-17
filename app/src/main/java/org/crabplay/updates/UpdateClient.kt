@@ -20,6 +20,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.ResponseBody
 import okio.ByteString.Companion.toByteString
+import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -80,6 +81,18 @@ private fun Context.apkFile(release: Release): File {
 }
 
 internal fun Context.hasUpdate(release: Release): Boolean = apkFile(release).isFile
+
+internal suspend fun Context.discardInstalledDownloads() = withContext(Dispatchers.IO) {
+    downloads.withLock {
+        val directory = File(cacheDir, "crabplay-updates")
+        if (!directory.exists()) return@withLock
+        // The previous all-in-one client stored its APK directly in the parent folder.
+        directory.listFiles()?.filter { it.isFile && it.extension == "apk" }?.forEach { it.delete() }
+        for (release in UpdateStore(this@discardInstalledDownloads).catalog.releases.values) {
+            if (release.versionCode <= installedCode(release.kind)) apkFile(release).delete()
+        }
+    }
+}
 
 internal suspend fun Context.cacheUpdate(
     release: Release,
@@ -175,7 +188,7 @@ private suspend fun Context.verify(apk: File, release: Release): Boolean {
         return ZipFile(apk).use { archive ->
             val entry = archive.getEntry("lib/${release.abi}/${module.library}") ?: return false
             val header = ByteArray(20)
-            java.io.DataInputStream(archive.getInputStream(entry)).use { it.readFully(header) }
+            DataInputStream(archive.getInputStream(entry)).use { it.readFully(header) }
             elfAbi(header) == release.abi
         }
     }

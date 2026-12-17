@@ -85,12 +85,16 @@ fun ColumnScope.Library(
             padding = 16.dp,
             spacing = 14.dp,
         ) {
-            InlineBanner(text = stringResource(error), error = true)
+            InlineBanner(text = stringResource(error), error = error != R.string.server_removed)
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                val retry = if (error == R.string.stopped) R.string.start_server else R.string.retry
+                val retry = when (error) {
+                    R.string.server_removed -> R.string.install_server
+                    R.string.stopped -> R.string.start_server
+                    else -> R.string.retry
+                }
                 Action(stringResource(retry), model::reconnect, Modifier.weight(1f), primary = true)
                 Action(stringResource(R.string.server), { model.navigate(Page.Server) }, Modifier.weight(1f))
             }

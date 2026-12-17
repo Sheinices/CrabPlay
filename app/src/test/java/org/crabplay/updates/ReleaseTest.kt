@@ -40,6 +40,43 @@ class ReleaseTest {
     }
 
     @Test
+    fun moduleRequiresMatchingPackageApiAndProcessAbi() {
+        val kind = ModuleKind.SERVER
+        val json = manifest.replace("\"org.crabplay\"", "\"org.crabplay.serverkit\", \"api\": 1")
+        val abis = listOf("armeabi-v7a")
+        val release = requireNotNull(parseRelease(json, kind.packageId, abis, kind))
+        assertEquals(kind, release.kind)
+        assertEquals("armeabi-v7a", release.abi)
+        assertNull(parseRelease(json, kind.packageId, listOf("x86_64"), kind))
+        assertNull(parseRelease(json, kind.packageId, emptyList(), kind))
+        assertNull(parseRelease(json, kind.packageId, abis, ModuleKind.PROBE))
+        assertNull(parseRelease(json, ModuleKind.PROBE.packageId, abis, ModuleKind.PROBE))
+
+        val incompatible = listOf(
+            json.replace(kind.packageId, "other.server"),
+            json.replace(", \"api\": 1", ""),
+            json.replace("\"api\": 1", "\"api\": 2"),
+            json.replace("\"api\": 1", "\"api\": \"1\""),
+        )
+        for (invalid in incompatible) {
+            assertNull(parseRelease(invalid, kind.packageId, abis, kind))
+        }
+    }
+
+    @Test
+    fun firstModuleInstallRequiresTheClientSignerAndTheModuleIdentity() {
+        val kind = ModuleKind.PROBE
+        val json = manifest.replace("\"org.crabplay\"", "\"org.crabplay.ffprobe\", \"api\": 1")
+        val release = requireNotNull(parseRelease(json, kind.packageId, listOf("arm64-v8a"), kind))
+        val trusted = installed.copy(packageId = kind.packageId, versionCode = 0)
+        val module = candidate.copy(packageId = kind.packageId)
+        assertTrue(release.matches(trusted, module))
+        assertFalse(release.matches(trusted, candidate))
+        assertFalse(release.matches(trusted, module.copy(signers = setOf("cert-b"))))
+        assertFalse(release.matches(module, module))
+    }
+
+    @Test
     fun bothManifestAndApkRequireHttpsWithoutCredentials() {
         val invalid = listOf(
             "http://example.org/file",

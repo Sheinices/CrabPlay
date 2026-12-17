@@ -15,11 +15,8 @@ private val versionFormat = Regex("[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}")
 private val serverFormat = Regex("(0|[1-9][0-9]{0,9})\\.(0|[1-9][0-9]{0,9})\\.(0|[1-9][0-9]{0,9})")
 internal val updateJson = GsonBuilder().setStrictness(Strictness.STRICT).create()
 
-internal data class ServerVersion(val major: Int, val minor: Int, val patch: Int) : Comparable<ServerVersion> {
-    override fun compareTo(other: ServerVersion): Int {
-        return compareValuesBy(this, other, ServerVersion::major, ServerVersion::minor, ServerVersion::patch)
-    }
-
+// Only used for migration from the old all-in-one APK. Each new package has its own versionCode.
+internal data class ServerVersion(val major: Int, val minor: Int, val patch: Int) {
     override fun toString() = "$major.$minor.$patch"
 
     companion object {
@@ -52,15 +49,7 @@ internal data class Release(
     val sha256: String,
     val serverVersion: ServerVersion? = null,
     val kind: ModuleKind = ModuleKind.CLIENT,
-) {
-    fun isUpdate(installedCode: Int, installedServer: ServerVersion): Boolean {
-        return versionCode > installedCode && (serverVersion == null || serverVersion >= installedServer)
-    }
-
-    fun updatesServer(installedServer: ServerVersion): Boolean {
-        return serverVersion != null && serverVersion > installedServer
-    }
-}
+)
 
 // An earlier availability notice can be upgraded once when the same APK is ready.
 internal fun Release.shouldNotify(ready: Boolean, notifiedCode: Long, notifiedReady: Boolean): Boolean {

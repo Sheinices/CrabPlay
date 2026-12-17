@@ -21,7 +21,10 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(getColor(R.color.background)),
         )
-        if (savedInstanceState == null) receive(intent)
+        if (savedInstanceState == null) {
+            receive(intent)
+            if (intent.action == Intent.ACTION_MAIN) model.offerLocalServer()
+        }
         setContent { CrabPlay(model) }
     }
 

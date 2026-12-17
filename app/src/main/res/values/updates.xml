@@ -4,14 +4,13 @@
     <string name="updates_installed">CrabPlay %1$s</string>
     <string name="updates_available">Доступна версия CrabPlay %1$s</string>
     <string name="updates_open">Откройте приложение, чтобы скачать обновление.</string>
-    <string name="updates_server_available">Доступны CrabServer %1$s и CrabPlay %2$s</string>
     <string name="updates_server_only">Доступен CrabServer %1$s</string>
-    <string name="updates_prompt">Обновление установится одним APK. Загрузку можно начать в разделе «Обновления».</string>
+    <string name="updates_prompt">Выберите компонент в разделе «Обновления». Установку нужно подтвердить в Android.</string>
     <string name="updates_later">Позже</string>
-    <string name="updates_source">Другой адрес JSON (необязательно)</string>
-    <string name="updates_github">CrabPlay и встроенный сервер обновляются одним APK из GitHub Releases · Sheinices/CrabServer.</string>
+    <string name="updates_source">Дополнительный адрес JSON для CrabPlay</string>
+    <string name="updates_github">Приложение обновляется из Sheinices/CrabPlay. Сервер и ffprobe загружаются отдельно из Sheinices/CrabServer.</string>
     <string name="updates_unpublished">На GitHub пока нет общедоступного выпуска для Android.</string>
-    <string name="updates_partial">Один из источников недоступен. Показан результат проверки второго.</string>
+    <string name="updates_partial">Часть обновлений недоступна. Показаны совместимые версии.</string>
     <string name="updates_limited">Источник временно ограничил доступ. Повторите проверку позже.</string>
     <string name="updates_bad_url">Нужен HTTPS-адрес без логина и пароля.</string>
     <string name="updates_clear">Оставить только GitHub</string>
@@ -25,7 +24,7 @@
     <string name="updates_verifying">Проверяем APK…</string>
     <string name="updates_silent">При открытии вы увидите новые версии. Для фоновых оповещений разрешите уведомления.</string>
     <string name="updates_checking">Проверяем обновления…</string>
-    <string name="updates_current">Нет более новой версии.</string>
+    <string name="updates_current">Установлена актуальная версия CrabPlay.</string>
     <string name="updates_verify">Сборка %1$s. CrabPlay проверит файл и подпись, затем Android запросит подтверждение установки.</string>
     <string name="updates_allow">Разрешить установку из CrabPlay</string>
     <string name="updates_download">Скачать и установить</string>
@@ -33,4 +32,9 @@
     <string name="updates_invalid">Проверка обновления не пройдена. Убедитесь, что источник подходит для этой сборки и устройства.</string>
     <string name="updates_failed">Не удалось загрузить обновление. Проверьте адрес, подключение и свободное место.</string>
     <string name="updates_blocked">Система заблокировала установку приложения.</string>
+    <string name="updates_probe_only">Доступен ffprobe %1$s</string>
+    <string name="module_update">Обновить до %1$s</string>
+    <string name="module_unpublished">Для этого устройства пока нет опубликованного модуля. Повторите проверку позже.</string>
+    <string name="module_optional">Для удалённого сервера этот модуль не нужен. Нажмите «Отмена» и перейдите в раздел «Сервер».</string>
+    <string name="module_unsupported">Модуль недоступен для этой архитектуры Android.</string>
 </resources>
