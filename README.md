@@ -9,13 +9,17 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Sheinices/CrabPlay/releases/download/v1.1.4/CrabPlay-1.1.4-universal.apk">Скачать CrabPlay 1.1.4 для Android</a></strong><br>
-  Android 7.0 и новее · Универсальный APK · 4,29 МиБ
+  <a href="https://github.com/Sheinices/CrabPlay/releases/latest">
+    <img
+      src="https://img.shields.io/github/v/release/Sheinices/CrabPlay?style=for-the-badge&amp;logo=android&amp;logoColor=white&amp;label=%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C%20APK&amp;labelColor=202836&amp;color=C84308"
+      alt="Скачать последнюю стабильную версию CrabPlay для Android">
+  </a><br>
+  Android 7.0 и новее · Универсальный APK в разделе <strong>Assets</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Sheinices/CrabPlay/releases/latest">Последний выпуск</a> ·
-  <a href="https://github.com/Sheinices/CrabPlay/releases/download/v1.1.4/SHA256SUMS">SHA-256</a> ·
+  <a href="https://github.com/Sheinices/CrabPlay/releases">Все выпуски</a> ·
+  <a href="https://github.com/Sheinices/CrabPlay/releases/latest/download/SHA256SUMS">SHA-256</a> ·
   <a href="https://github.com/Sheinices/CrabServer">CrabServer</a>
 </p>
 
@@ -28,8 +32,10 @@
 архитектуру Android. Если CrabServer уже работает на компьютере или NAS,
 достаточно установить клиент.
 
-1. Скачайте `CrabPlay-1.1.4-universal.apk`. На телефоне откройте файл из загрузок.
-   На телевизоре его можно открыть с USB-накопителя через файловый менеджер.
+1. Откройте [последний выпуск](https://github.com/Sheinices/CrabPlay/releases/latest)
+   и в разделе **Assets** скачайте `CrabPlay-<версия>-universal.apk`.
+   На телефоне откройте файл из загрузок, на телевизоре — с USB-накопителя
+   через файловый менеджер.
 2. Если Android запросит разрешение, разрешите установку из браузера или
    файлового менеджера, которым открыли APK. Установите и запустите CrabPlay.
 3. В окне установки CrabServer выберите, где будет работать сервер.
@@ -166,8 +172,9 @@ CrabPlay шифрует пароли с помощью Android Keystore. Вст�
 CrabPlay проверяет SHA-256, подпись, пакет, версию и совместимость модуля.
 Установку каждого APK нужно подтвердить в Android.
 
-**Переход с 1.1.3.** Один раз установите [универсальный APK 1.1.4](https://github.com/Sheinices/CrabPlay/releases/download/v1.1.4/CrabPlay-1.1.4-universal.apk)
-поверх текущего приложения. Версия 1.1.3 ищет обновления в прежнем репозитории.
+**Переход с 1.1.3.** Эта версия ищет обновления в прежнем репозитории.
+Один раз вручную установите [APK из последнего выпуска](https://github.com/Sheinices/CrabPlay/releases/latest)
+поверх текущего приложения.
 Для локального просмотра подтвердите установку отдельного CrabServer.
 
 **Переход с тестовой 1.1.2.** У неё другая подпись, поэтому потребуется
