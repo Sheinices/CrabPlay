@@ -39,6 +39,7 @@ import org.crabplay.LibraryModel
 import org.crabplay.Page
 import org.crabplay.R
 import org.crabplay.api.ServerLogin
+import org.crabplay.server.LanState
 import org.crabplay.server.localPorts
 import org.crabplay.updates.ModuleKind
 import org.crabplay.updates.UpdateCheck
@@ -140,6 +141,17 @@ internal fun LocalOptions(model: LibraryModel, editable: Boolean) {
             enabled = editable,
         )
         GroupDivider(inset = 0.dp)
+        ToggleOption(R.string.share_lan, model.shareLan, editable, model::shareOnNetwork)
+        val networkHint = when {
+            running && model.lanState == LanState.Failed -> R.string.lan_failed
+            !model.shareLan -> R.string.lan_off
+            running && model.lanState == LanState.UpdateRequired -> R.string.lan_update
+            running && model.lanState == LanState.Waiting -> R.string.lan_waiting
+            model.localAuth -> R.string.lan_protected
+            else -> R.string.lan_hint
+        }
+        Caption(stringResource(networkHint))
+        GroupDivider(inset = 0.dp)
         ToggleOption(R.string.start_on_open, model.startOnOpen, editable, model::autoStart)
         ToggleOption(R.string.start_on_boot, model.startOnBoot, editable, model::bootStart)
         if (!local) Caption(stringResource(R.string.auto_local_only))
@@ -154,8 +166,9 @@ internal fun LocalOptions(model: LibraryModel, editable: Boolean) {
         val portValid = portText.isEmpty() || port in localPorts
         val requested = model.preferredPort.takeIf { it != 0 } ?: 8090
 
-        if (address != null && address.toUri().port != requested) {
-            Caption(stringResource(R.string.local_port_fallback, requested, address))
+        val actual = address?.toUri()?.port
+        if (actual != null && actual != requested) {
+            Caption(stringResource(R.string.local_port_fallback, requested, actual))
         }
         OutlinedTextField(
             value = portText,

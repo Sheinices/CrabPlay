@@ -7,6 +7,7 @@ import org.crabplay.updates.ModuleKind
 import org.crabplay.updates.installedModule
 import java.io.File
 import java.io.IOException
+import java.lang.reflect.InvocationTargetException
 
 /** JNI methods belong to the class loader for one signed, installed version of the server. */
 internal class ServerKit private constructor(val module: InstalledModule, type: Class<*>) {
@@ -23,6 +24,12 @@ internal class ServerKit private constructor(val module: InstalledModule, type: 
     )
     private val nativeStop = type.getMethod("nativeStop")
     private val nativePort = type.getMethod("nativePort")
+    private val nativeSetLanAddress = try {
+        type.getMethod("nativeSetLanAddress", String::class.java)
+    } catch (_: NoSuchMethodException) {
+        null
+    }
+    val supportsLan: Boolean get() = nativeSetLanAddress != null
 
     fun start(
         context: Context,
@@ -57,6 +64,24 @@ internal class ServerKit private constructor(val module: InstalledModule, type: 
         val result = nativePort.invoke(null) as Int
         check(result in 0..65535) { "CrabServer returned invalid status ($result)" }
         return result
+    }
+
+    fun setLanAddress(address: String?, port: Int): LanState {
+        val update = nativeSetLanAddress ?: return LanState.UpdateRequired
+        val result = try {
+            update.invoke(null, address.orEmpty()) as Int
+        } catch (error: InvocationTargetException) {
+            // A module built locally with an older AAR can have the Java method only.
+            if (error.cause is UnsatisfiedLinkError) return LanState.UpdateRequired
+            throw error
+        } catch (_: UnsatisfiedLinkError) {
+            return LanState.UpdateRequired
+        }
+        return when {
+            result != 0 -> LanState.Failed
+            address == null -> LanState.Waiting
+            else -> LanState.Listening("http://$address:$port")
+        }
     }
 
     companion object {

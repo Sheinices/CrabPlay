@@ -73,7 +73,7 @@
     <string name="connect">Подключиться</string>
     <string name="use_local">Использовать встроенный сервер</string>
     <string name="remote_hint">Укажите адрес CrabServer в вашей сети. Для HTTP используйте только доверенную сеть.</string>
-    <string name="local_hint">Сервер доступен плеерам на этом устройстве. После выхода на главный экран он продолжит работать.</string>
+    <string name="local_hint">Сервер продолжит работать, когда вы свернёте CrabPlay.</string>
     <string name="stop_server">Остановить сервер</string>
     <string name="start_server">Запустить сервер</string>
     <string name="starting">Подключение…</string>

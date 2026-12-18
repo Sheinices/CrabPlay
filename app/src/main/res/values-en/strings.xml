@@ -73,7 +73,7 @@
     <string name="connect">Connect</string>
     <string name="use_local">Use built-in server</string>
     <string name="remote_hint">Enter your CrabServer address. Use HTTP only on a trusted network.</string>
-    <string name="local_hint">Players on this device can use the server. It stays running when you return to your home screen.</string>
+    <string name="local_hint">The server keeps running when you leave CrabPlay in the background.</string>
     <string name="stop_server">Stop server</string>
     <string name="start_server">Start server</string>
     <string name="starting">Connecting…</string>

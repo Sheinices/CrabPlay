@@ -101,6 +101,7 @@ fun ServerScreen(model: LibraryModel) {
 @Composable
 private fun ConnectionStatus(model: LibraryModel) {
     val address = model.api?.baseUrl ?: model.remote
+    val network = model.lanUrl
     val error = model.connectionError
     val status = when {
         model.connecting -> R.string.starting
@@ -153,7 +154,7 @@ private fun ConnectionStatus(model: LibraryModel) {
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                if (address.isNotBlank()) {
+                if (network == null && address.isNotBlank()) {
                     Text(
                         text = address,
                         style = MaterialTheme.typography.bodyMedium.merge(TabularStyle),
@@ -162,10 +163,34 @@ private fun ConnectionStatus(model: LibraryModel) {
                     )
                 }
             }
-            if (address.isNotBlank()) {
+            if (network == null && address.isNotBlank()) {
                 CopyButton(address)
             }
         }
+        if (network != null) {
+            ConnectionAddress(stringResource(R.string.lan_address), network)
+            GroupDivider(inset = 0.dp)
+            ConnectionAddress(stringResource(R.string.local_address), address)
+        }
+    }
+}
+
+@Composable
+private fun ConnectionAddress(label: String, address: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Caption(label)
+            Text(
+                text = address,
+                style = MaterialTheme.typography.bodyLarge.merge(TabularStyle),
+                fontWeight = FontWeight.Medium,
+            )
+        }
+        CopyButton(address, stringResource(R.string.copy_address, label))
     }
 }
 
@@ -439,9 +464,9 @@ fun Playlist(baseUrl: String, dismiss: () -> Unit) {
 }
 
 @Composable
-internal fun CopyButton(url: String) {
+internal fun CopyButton(url: String, label: String = stringResource(R.string.copy)) {
     val context = LocalContext.current
-    Tool(stringResource(R.string.copy), { context.copyLink(url) }, R.drawable.ic_outline_content_copy)
+    Tool(label, { context.copyLink(url) }, R.drawable.ic_outline_content_copy)
 }
 
 internal fun Context.tryLaunch(intent: Intent): Boolean {

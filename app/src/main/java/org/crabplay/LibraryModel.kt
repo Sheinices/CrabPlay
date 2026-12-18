@@ -26,6 +26,7 @@ import org.crabplay.api.ServerSettings
 import org.crabplay.api.Torrent
 import org.crabplay.server.Accounts
 import org.crabplay.server.CrabService
+import org.crabplay.server.LanState
 import org.crabplay.server.ServerState
 import org.crabplay.server.localPorts
 import org.crabplay.ui.FocusAccent
@@ -101,6 +102,16 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         private set
     var prisma by mutableStateOf(prefs.getBoolean("prisma", true))
         private set
+    var shareLan by mutableStateOf(prefs.getBoolean("shareLan", true))
+        private set
+    internal var lanState by mutableStateOf(CrabService.lanState.value)
+        private set
+    val lanUrl: String?
+        get() = if (remote.isEmpty() && api != null && shareLan) {
+            (lanState as? LanState.Listening)?.url
+        } else {
+            null
+        }
     var preferredPort by mutableIntStateOf(prefs.getInt("preferredPort", 0))
         private set
     var ffprobe by mutableStateOf(probeModule != null && prefs.getBoolean("ffprobe", true))
@@ -133,6 +144,9 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                 putBoolean("ffprobe", ffprobe)
                 putBoolean("offeredServer", true)
             }
+        }
+        viewModelScope.launch {
+            CrabService.lanState.collect { lanState = it }
         }
         viewModelScope.launch {
             CrabService.state.collect { status ->
@@ -375,6 +389,12 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun shareOnNetwork(enabled: Boolean) {
+        shareLan = enabled
+        prefs.edit { putBoolean("shareLan", enabled) }
+        CrabService.shareLan(enabled)
+    }
+
     fun configureLocal(
         dav: Boolean,
         allowPrisma: Boolean,
@@ -489,6 +509,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             remove("lastPort")
             remove("preferredPort")
             remove("prisma")
+            remove("shareLan")
             remove("webdav")
             remove("ffprobe")
             remove("startOnBoot")
@@ -496,6 +517,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         serverModule = null
         preferredPort = 0
         prisma = true
+        shareLan = true
         webDav = false
         ffprobe = false
         startOnBoot = false

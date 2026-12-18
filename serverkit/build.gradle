@@ -3,6 +3,18 @@ plugins {
 }
 
 def serverArchive = rootProject.file('app/libs/CrabServerKit.aar')
+def kitVersion = new Properties()
+if (serverArchive.isFile()) {
+    new java.util.zip.ZipFile(serverArchive).withCloseable { archive ->
+        def metadata = archive.getEntry('META-INF/crabserver.properties')
+        if (metadata != null) {
+            archive.getInputStream(metadata).withCloseable { input ->
+                kitVersion.load(input)
+            }
+        }
+    }
+}
+
 def extractedKit = layout.buildDirectory.dir('generated/crabServerKit')
 def extractServerJni = tasks.register('extractServerJni', Sync) {
     // The host supplies the TLS verifier. Only the native libraries come from the AAR.
@@ -37,8 +49,11 @@ android {
         applicationId 'org.crabplay.serverkit'
         minSdk 24
         targetSdk 36
-        versionCode providers.gradleProperty('serverVersionCode').getOrElse('1').toInteger()
-        versionName providers.gradleProperty('serverVersion').getOrElse('0.2.1')
+        // Tags supplied by Actions take precedence. Older AARs lack metadata.
+        versionCode providers.gradleProperty('serverVersionCode')
+            .getOrElse(kitVersion.getProperty('versionCode', '1')).toInteger()
+        versionName providers.gradleProperty('serverVersion')
+            .getOrElse(kitVersion.getProperty('versionName', '0.2.1'))
     }
 
     sourceSets {

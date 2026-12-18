@@ -14,6 +14,8 @@ public final class CrabServerKit {
             Context context, int port, String directory, int webdav,
             String username, String password, String ffprobe, int prisma);
 
+    public static native int nativeSetLanAddress(String address);
+
     public static native int nativeStop();
 
     public static native int nativePort();

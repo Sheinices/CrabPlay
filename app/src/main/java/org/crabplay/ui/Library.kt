@@ -326,9 +326,11 @@ fun ServerStrip(model: LibraryModel, modifier: Modifier = Modifier) {
         else -> Triple(DangerContainer, OnDangerContainer, Danger)
     }
     val host = model.api?.baseUrl?.substringAfter("://")
+    val networkHost = model.lanUrl?.substringAfter("://")
     val label = when {
         model.connecting -> stringResource(R.string.starting)
         !ready -> stringResource(R.string.stopped)
+        networkHost != null -> stringResource(R.string.server_strip_lan, networkHost)
         model.remote.isEmpty() -> stringResource(R.string.server_strip_local)
         else -> stringResource(R.string.server_strip_remote, host.orEmpty())
     }

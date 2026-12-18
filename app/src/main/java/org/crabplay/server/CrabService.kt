@@ -1,5 +1,6 @@
 package org.crabplay.server
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -15,10 +17,13 @@ import androidx.core.content.edit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.crabplay.MainActivity
@@ -38,6 +43,7 @@ sealed interface ServerState {
 
 class CrabService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var networkWatch: Job? = null
 
     override fun onBind(intent: Intent?) = null
 
@@ -47,20 +53,24 @@ class CrabService : Service() {
             return START_NOT_STICKY
         }
 
+        networkWatch?.cancel()
+        network.value = LanState.Off
         if (intent?.action == RESTART) StreamProvider.forgetLocalStream()
         startForeground(NOTIFICATION, notification(getString(R.string.starting)))
         scope.launch {
             try {
-                val port = withContext(worker) {
+                val (kit, port) = withContext(worker) {
                     val config = getSharedPreferences("preferences", MODE_PRIVATE)
                     check(config.getBoolean("installed", true))
                     val kit = serverKit()
                     if (intent?.action == RESTART) kit.stop()
-                    kit.port().takeIf { it > 0 } ?: launchServer(kit)
+                    val bound = kit.port().takeIf { it > 0 } ?: launchServer(kit)
+                    kit to bound
                 }
                 val address = "http://127.0.0.1:$port"
                 status.value = ServerState.Running(address)
                 startForeground(NOTIFICATION, notification(address))
+                watchNetwork(kit, port, address)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -70,6 +80,53 @@ class CrabService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun watchNetwork(kit: ServerKit, port: Int, local: String) {
+        networkWatch?.cancel()
+        sharing.value = getSharedPreferences("preferences", MODE_PRIVATE).getBoolean("shareLan", true)
+        networkWatch = scope.launch {
+            sharing.collectLatest { enabled ->
+                if (!kit.supportsLan) {
+                    network.value = if (enabled) LanState.UpdateRequired else LanState.Off
+                    return@collectLatest
+                }
+                try {
+                    val addresses = if (enabled) homeAddresses() else flowOf(null)
+                    addresses.collect { address ->
+                        val state = withContext(worker) { kit.setLanAddress(address, port) }
+                        network.value = if (enabled || state == LanState.Failed) state else LanState.Off
+                        updateNotification((state as? LanState.Listening)?.url ?: local)
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Log.w(TAG, "Home network unavailable", error)
+                    network.value = LanState.Failed
+                    withContext(worker) {
+                        try {
+                            kit.setLanAddress(null, port)
+                        } catch (failure: Exception) {
+                            Log.w(TAG, "Could not withdraw network listener", failure)
+                        }
+                    }
+                    updateNotification(local)
+                }
+            }
+        }
+    }
+
+    private fun updateNotification(detail: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        try {
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(detail))
+        } catch (error: SecurityException) {
+            Log.w(TAG, "Notification access changed", error)
+        }
     }
 
     private fun serverKit(): ServerKit {
@@ -132,6 +189,7 @@ class CrabService : Service() {
     override fun onDestroy() {
         StreamProvider.forgetLocalStream()
         scope.cancel()
+        network.value = LanState.Off
         // Queue shutdown behind any in-flight start, even if the service was cancelled.
         shutdownScope.launch {
             try {
@@ -184,6 +242,13 @@ class CrabService : Service() {
         private val shutdownScope = CoroutineScope(SupervisorJob() + worker)
         private val status = MutableStateFlow<ServerState>(ServerState.Stopped)
         val state = status.asStateFlow()
+        private val sharing = MutableStateFlow(true)
+        private val network = MutableStateFlow<LanState>(LanState.Off)
+        internal val lanState = network.asStateFlow()
+
+        internal fun shareLan(enabled: Boolean) {
+            sharing.value = enabled
+        }
 
         fun start(context: Context, restart: Boolean = false) {
             if (state.value == ServerState.Starting) return
