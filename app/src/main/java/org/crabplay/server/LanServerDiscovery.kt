@@ -16,6 +16,9 @@ import java.net.Inet6Address
 import java.net.InetAddress
 import java.util.ArrayDeque
 
+// CrabPlay's library requires the CrabServer API. A plain TorrServer cannot serve it.
+internal const val CRABSERVER_TYPE = "_crabserver._tcp"
+
 internal data class LanServer(val name: String, val url: String)
 
 internal fun lanServer(
@@ -41,66 +44,57 @@ internal fun lanServer(
 internal class LanServerDiscovery(context: Context) {
     private val manager = context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
     private val main = Handler(Looper.getMainLooper())
-    private val listeners = mutableListOf<NsdManager.DiscoveryListener>()
     private val services = mutableMapOf<String, NsdServiceInfo>()
     private val resolved = mutableMapOf<String, LanServer>()
-    private val pending = ArrayDeque<Pair<String, NsdServiceInfo>>()
+    private val pending = ArrayDeque<NsdServiceInfo>()
     private val unavailable = CompletableDeferred<Unit>()
     private var resolving: NsdManager.ResolveListener? = null
     private var closed = false
 
     suspend fun search(): List<LanServer> = withContext(Dispatchers.Main.immediate) {
         if (manager == null) throw IOException("DNS-SD unavailable")
+        val listener = browser()
         try {
-            for (type in listOf("_crabserver._tcp", "_torrserver._tcp")) {
-                val listener = browser(type)
-                try {
-                    manager.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, listener)
-                    listeners.add(listener)
-                } catch (_: RuntimeException) {
-                    // The other service type may still be available.
-                }
-            }
-            if (listeners.isEmpty() || withTimeoutOrNull(4500L) { unavailable.await() } != null) {
+            manager.discoverServices(CRABSERVER_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+        } catch (error: RuntimeException) {
+            throw IOException("Could not start DNS-SD", error)
+        }
+        try {
+            if (withTimeoutOrNull(4500L) { unavailable.await() } != null) {
                 throw IOException("Could not start DNS-SD")
             }
             resolved.values.distinctBy { it.url }.sortedBy { it.name.lowercase() }
         } finally {
             closed = true
-            listeners.forEach { listener ->
-                runCatching { manager.stopServiceDiscovery(listener) }
-            }
+            runCatching { manager.stopServiceDiscovery(listener) }
             if (Build.VERSION.SDK_INT >= 34) {
                 resolving?.let { runCatching { manager.stopServiceResolution(it) } }
             }
         }
     }
 
-    private fun browser(type: String) = object : NsdManager.DiscoveryListener {
+    private fun browser() = object : NsdManager.DiscoveryListener {
         override fun onDiscoveryStarted(serviceType: String) = Unit
         override fun onDiscoveryStopped(serviceType: String) = Unit
         override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
 
         override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-            main.post {
-                listeners.remove(this)
-                if (listeners.isEmpty()) unavailable.complete(Unit)
-            }
+            unavailable.complete(Unit)
         }
 
         override fun onServiceFound(info: NsdServiceInfo) {
             main.post {
-                val key = "$type/${info.serviceName}"
+                val key = info.serviceName
                 if (closed || key in services || services.size >= 32 || pending.size >= 32) return@post
                 services[key] = info
-                pending.add(key to info)
+                pending.add(info)
                 resolveNext()
             }
         }
 
         override fun onServiceLost(info: NsdServiceInfo) {
             main.post {
-                val key = "$type/${info.serviceName}"
+                val key = info.serviceName
                 services.remove(key)
                 resolved.remove(key)
             }
@@ -112,7 +106,8 @@ internal class LanServerDiscovery(context: Context) {
     private fun resolveNext() {
         if (closed || resolving != null || manager == null) return
         while (pending.isNotEmpty()) {
-            val (key, info) = pending.removeFirst()
+            val info = pending.removeFirst()
+            val key = info.serviceName
             if (services[key] !== info) continue
 
             val listener = object : NsdManager.ResolveListener {
@@ -129,11 +124,7 @@ internal class LanServerDiscovery(context: Context) {
                             } else {
                                 listOfNotNull(result.host)
                             }
-                            val https = if (Build.VERSION.SDK_INT >= 21) {
-                                result.attributes["https"]?.toString(Charsets.US_ASCII)?.toIntOrNull()
-                            } else {
-                                null
-                            }
+                            val https = result.attributes["https"]?.toString(Charsets.US_ASCII)?.toIntOrNull()
                             lanServer(info.serviceName, hosts, result.port, https)?.let { resolved[key] = it }
                         }
                         resolveNext()

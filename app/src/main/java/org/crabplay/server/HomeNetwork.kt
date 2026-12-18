@@ -89,7 +89,7 @@ internal suspend fun Context.announceServer(home: HomeAddress, serverPort: Int, 
     try {
         val service = NsdServiceInfo().apply {
             serviceName = "CrabPlay"
-            serviceType = "_crabserver._tcp"
+            serviceType = CRABSERVER_TYPE
             port = serverPort
             if (Build.VERSION.SDK_INT >= 33) network = home.network
             setAttribute("version", version)

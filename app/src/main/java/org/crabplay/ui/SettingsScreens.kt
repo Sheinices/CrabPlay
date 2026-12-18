@@ -216,7 +216,6 @@ private fun RemoteConnection(
     val connectButton = remember { FocusRequester() }
     val tv = LocalIsTv.current
 
-
     fun connect() {
         if (!enabled || !draft.valid) return
         focus.clearFocus()
