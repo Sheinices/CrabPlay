@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -29,14 +30,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -47,11 +51,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.crabplay.BuildConfig
 import org.crabplay.LibraryModel
 import org.crabplay.Page
 import org.crabplay.R
+import org.crabplay.server.LanServer
+import org.crabplay.server.LanServerDiscovery
+import java.io.IOException
 
 @Composable
 fun ServerScreen(model: LibraryModel) {
@@ -203,7 +212,11 @@ private fun RemoteConnection(
 ) {
     val focus = LocalFocusManager.current
     val saved = model.remoteAuth && address.isNotBlank() && address.trim() == model.lastRemote
-    val draft = androidx.compose.runtime.remember(saved, model.api) { LoginDraft(saved) }
+    var draft by remember(saved, model.api) { mutableStateOf(LoginDraft(saved)) }
+    val connectButton = remember { FocusRequester() }
+    val tv = LocalIsTv.current
+
+
     fun connect() {
         if (!enabled || !draft.valid) return
         focus.clearFocus()
@@ -213,13 +226,21 @@ private fun RemoteConnection(
         when {
             url == null -> model.message = R.string.invalid_address
             // Connecting to a remote host stops the embedded server after the handshake.
-            url.port == local?.port && url.host in listOf("127.0.0.1", "localhost", "::1") ->
+            url.port == local?.port && (url.host in listOf("127.0.0.1", "localhost", "::1") ||
+                url.host == model.lanUrl?.toHttpUrlOrNull()?.host) ->
                 model.message = R.string.server_self
             else -> model.useRemote(input, draft.login(), draft.reuse)
         }
     }
 
     SurfaceGroup(padding = 16.dp, spacing = 12.dp) {
+        FindServer(enabled, model.lanUrl) { server ->
+            if (server.url != address.trim()) {
+                draft = LoginDraft(model.remoteAuth && server.url == model.lastRemote)
+                onChange(server.url)
+            }
+            if (tv) connectButton.requestFocus()
+        }
         OutlinedTextField(
             value = address,
             onValueChange = onChange,
@@ -241,10 +262,71 @@ private fun RemoteConnection(
         Action(
             label = stringResource(R.string.connect),
             onClick = ::connect,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().focusRequester(connectButton),
             primary = true,
             enabled = enabled && draft.valid,
         )
+    }
+}
+
+@Composable
+private fun FindServer(enabled: Boolean, localUrl: String?, onSelect: (LanServer) -> Unit) {
+    val context = LocalContext.current
+    var searching by remember { mutableStateOf(false) }
+    var results by remember { mutableStateOf<List<LanServer>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+
+    fun clear() {
+        searching = false
+        results = null
+        failed = false
+    }
+
+    BackHandler(searching || results != null || failed) { clear() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { clear() }
+    LaunchedEffect(searching, enabled, localUrl) {
+        if (!enabled) {
+            clear()
+        } else if (searching) {
+            try {
+                results = LanServerDiscovery(context).search().filterNot { it.url == localUrl }
+            } catch (_: IOException) {
+                failed = true
+            }
+            searching = false
+        }
+    }
+
+    Action(
+        label = stringResource(if (searching) R.string.stop_discovery else R.string.find_server),
+        onClick = {
+            val start = !searching
+            clear()
+            searching = start
+        },
+        modifier = Modifier.fillMaxWidth(),
+        enabled = enabled,
+    )
+    when {
+        searching -> Caption(stringResource(R.string.finding_servers))
+        failed -> InlineBanner(text = stringResource(R.string.discovery_error), error = true)
+        results?.isEmpty() == true -> Caption(stringResource(R.string.no_servers))
+        results != null -> {
+            Caption(stringResource(R.string.choose_server))
+            results.orEmpty().forEach { server ->
+                key(server.url) {
+                    SettingRow(
+                        label = server.name,
+                        subtitle = server.url,
+                        enabled = enabled,
+                        onClick = {
+                            clear()
+                            onSelect(server)
+                        },
+                    )
+                }
+            }
+        }
     }
 }
 

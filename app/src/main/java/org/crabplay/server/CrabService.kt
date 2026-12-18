@@ -84,7 +84,9 @@ class CrabService : Service() {
 
     private fun watchNetwork(kit: ServerKit, port: Int, local: String) {
         networkWatch?.cancel()
-        sharing.value = getSharedPreferences("preferences", MODE_PRIVATE).getBoolean("shareLan", true)
+        val preferences = getSharedPreferences("preferences", MODE_PRIVATE)
+        sharing.value = preferences.getBoolean("shareLan", true)
+        bonjour.value = preferences.getBoolean("bonjour", false)
         networkWatch = scope.launch {
             sharing.collectLatest { enabled ->
                 if (!kit.supportsLan) {
@@ -93,10 +95,15 @@ class CrabService : Service() {
                 }
                 try {
                     val addresses = if (enabled) homeAddresses() else flowOf(null)
-                    addresses.collect { address ->
-                        val state = withContext(worker) { kit.setLanAddress(address, port) }
+                    addresses.collectLatest { home ->
+                        val state = withContext(worker) { kit.setLanAddress(home?.ip, port) }
                         network.value = if (enabled || state == LanState.Failed) state else LanState.Off
                         updateNotification((state as? LanState.Listening)?.url ?: local)
+                        if (home != null && state is LanState.Listening) {
+                            bonjour.collectLatest { publish ->
+                                if (publish) announceServer(home, port, kit.module.versionName)
+                            }
+                        }
                     }
                 } catch (error: CancellationException) {
                     throw error
@@ -243,8 +250,13 @@ class CrabService : Service() {
         private val status = MutableStateFlow<ServerState>(ServerState.Stopped)
         val state = status.asStateFlow()
         private val sharing = MutableStateFlow(true)
+        private val bonjour = MutableStateFlow(false)
         private val network = MutableStateFlow<LanState>(LanState.Off)
         internal val lanState = network.asStateFlow()
+
+        internal fun advertise(enabled: Boolean) {
+            bonjour.value = enabled
+        }
 
         internal fun shareLan(enabled: Boolean) {
             sharing.value = enabled

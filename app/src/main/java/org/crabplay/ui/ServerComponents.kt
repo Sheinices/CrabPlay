@@ -151,6 +151,10 @@ internal fun LocalOptions(model: LibraryModel, editable: Boolean) {
             else -> R.string.lan_hint
         }
         Caption(stringResource(networkHint))
+        if (model.shareLan && model.lanState != LanState.UpdateRequired) {
+            ToggleOption(R.string.bonjour, model.bonjour, editable, model::setDiscoverable)
+            Caption(stringResource(R.string.bonjour_hint))
+        }
         GroupDivider(inset = 0.dp)
         ToggleOption(R.string.start_on_open, model.startOnOpen, editable, model::autoStart)
         ToggleOption(R.string.start_on_boot, model.startOnBoot, editable, model::bootStart)

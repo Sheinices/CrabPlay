@@ -3,4 +3,12 @@
     <string name="server_self">Это адрес встроенного сервера. Выберите «На устройстве».</string>
     <string name="notification_settings">Настройки уведомлений</string>
     <string name="open_playlist">Открыть</string>
+    <string name="find_server">Найти сервер в локальной сети</string>
+    <string name="stop_discovery">Остановить поиск</string>
+    <string name="finding_servers">Ищем CrabServer и TorrServer…</string>
+    <string name="choose_server">Выберите адрес и нажмите «Подключиться».</string>
+    <string name="no_servers">Серверы не найдены. Подключите устройства к одной сети и включите Bonjour на сервере. Адрес можно ввести вручную.</string>
+    <string name="discovery_error">Поиск недоступен. Проверьте доступ к локальной сети или введите адрес вручную.</string>
+    <string name="bonjour">Обнаружение через Bonjour</string>
+    <string name="bonjour_hint">Другие устройства в домашней сети смогут найти этот сервер в PRISMA и CrabPlay.</string>
 </resources>

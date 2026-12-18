@@ -104,6 +104,8 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         private set
     var shareLan by mutableStateOf(prefs.getBoolean("shareLan", true))
         private set
+    var bonjour by mutableStateOf(prefs.getBoolean("bonjour", false))
+        private set
     internal var lanState by mutableStateOf(CrabService.lanState.value)
         private set
     val lanUrl: String?
@@ -395,6 +397,12 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         CrabService.shareLan(enabled)
     }
 
+    fun setDiscoverable(enabled: Boolean) {
+        bonjour = enabled
+        prefs.edit { putBoolean("bonjour", enabled) }
+        CrabService.advertise(enabled)
+    }
+
     fun configureLocal(
         dav: Boolean,
         allowPrisma: Boolean,
@@ -510,6 +518,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             remove("preferredPort")
             remove("prisma")
             remove("shareLan")
+            remove("bonjour")
             remove("webdav")
             remove("ffprobe")
             remove("startOnBoot")
@@ -518,6 +527,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         preferredPort = 0
         prisma = true
         shareLan = true
+        bonjour = false
         webDav = false
         ffprobe = false
         startOnBoot = false
