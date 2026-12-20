@@ -28,4 +28,15 @@
     <string name="option_offline_short">Автономно</string>
     <string name="option_check_values">Проверьте значения</string>
     <string name="version_app_label">Приложение</string>
+    <string name="version_update_action">Обновить</string>
+    <string name="version_server_offline">Нет связи</string>
+    <string name="version_server_missing">Не установлен</string>
+    <string name="rail_expand">Раскрыть меню</string>
+    <string name="rail_collapse">Свернуть меню</string>
+    <string name="rail_library_count">Раздач: %1$d</string>
+    <string name="rail_library_empty">Библиотека</string>
+    <string name="rail_add_subtitle">Magnet, файл или поиск</string>
+    <string name="rail_server_lan">В сети · %1$s</string>
+    <string name="rail_preferences_subtitle">Плеер, вид, замеры</string>
+    <string name="settings_system_exit">Система и выход</string>
 </resources>

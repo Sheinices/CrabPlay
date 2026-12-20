@@ -28,5 +28,17 @@
     <string name="diagnostics_show">Показать нагрузку</string>
     <string name="diagnostics_hide">Скрыть нагрузку</string>
     <string name="diagnostics_collecting">Собираем показатели…</string>
-    <string name="diagnostics_overlay">CPU %1$.0f%%  ·  PSS %2$s\n%3$.1f Мбит/с  ·  %4$.1f МиБ</string>
+    <string name="diagnostics_overlay">CPU %1$.0f%%  ·  PSS %2$s\nПлеер %3$.1f Мбит/с  ·  %4$.1f МиБ</string>
+    <string name="meter_local">На устройстве</string>
+    <string name="meter_remote">Удалённый</string>
+    <string name="meter_rate">Файл %1$.1f Мбит/с</string>
+    <string name="meter_reserve">Есть запас данных</string>
+    <string name="meter_waiting">Ждём подключения пиров</string>
+    <string name="meter_torrent">Раздача %1$.1f Мбит/с</string>
+    <string name="meter_peers">Пиры %1$s</string>
+    <string name="meter_seeds">Сиды %1$d</string>
+    <string name="meter_cache">Кэш %1$.1f из %2$.0f МиБ</string>
+    <string name="meter_ahead">Впереди %1$.1f МиБ</string>
+    <string name="meter_buffer">Буфер %1$.1f с</string>
+    <string name="meter_seek">Перемотка %1$.2f с</string>
 </resources>

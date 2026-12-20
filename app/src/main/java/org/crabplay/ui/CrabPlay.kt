@@ -6,10 +6,17 @@ import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,6 +40,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
@@ -58,12 +67,17 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.InputMode
@@ -72,17 +86,21 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -131,6 +149,9 @@ fun CrabPlay(model: LibraryModel) {
     var playlist by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var returnToPrefs by remember { mutableStateOf(false) }
+    var settingsSection by rememberSaveable { mutableStateOf(SettingsSection.Playback) }
+    var railHasFocus by remember { mutableStateOf(false) }
+    var railPinnedOpen by remember { mutableStateOf(false) }
 
     val requestExit: () -> Unit = {
         if (model.remote.isEmpty() && client != null) {
@@ -141,6 +162,7 @@ fun CrabPlay(model: LibraryModel) {
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        val screenWidth = maxWidth
         val wide = isTv || (maxWidth >= 800.dp && maxHeight >= 480.dp)
         // Wide screens keep the list and the opened torrent side by side.
         val twoPane = wide && page in listOf(Page.Library, Page.Files)
@@ -183,7 +205,14 @@ fun CrabPlay(model: LibraryModel) {
             }
         }
         val hasFilters = searching || model.category != null || model.query.isNotEmpty()
+        val railExpanded = wide && (railHasFocus || railPinnedOpen)
         BackHandler(page != Page.Library || hasFilters) { back() }
+        BackHandler(railExpanded) {
+            railPinnedOpen = false
+            if (!pageContentFocus.tryFocus()) {
+                pageInitialFocus.tryFocus()
+            }
+        }
 
         PlayTheme(wide = wide, theme = model.theme, isTv = isTv, focusColor = model.focusColor) {
             val player = rememberPlayerController(model)
@@ -200,7 +229,14 @@ fun CrabPlay(model: LibraryModel) {
             LaunchedEffect(base, contentFocusTrigger) {
                 val keyboardNav = isTv || inputModeManager.inputMode == InputMode.Keyboard
                 if (!wide || !keyboardNav) return@LaunchedEffect
-                if (base == Page.Library || base == Page.Files) return@LaunchedEffect
+                if (base == Page.Library || base == Page.Files) {
+                    if (contentFocusTrigger == 0) return@LaunchedEffect
+                    delay(120)
+                    if (railHasFocus) {
+                        pageContentFocus.tryFocus()
+                    }
+                    return@LaunchedEffect
+                }
                 delay(32)
                 if (!pageInitialFocus.tryFocus() && !pageContentFocus.tryFocus()) {
                     delay(80)
@@ -231,6 +267,8 @@ fun CrabPlay(model: LibraryModel) {
                             isPhonePrimary = isPhonePrimary,
                             twoPane = twoPane,
                             searching = searching,
+                            settingsSection = settingsSection,
+                            returnToPrefs = returnToPrefs,
                             onToggleSearch = {
                                 if (searching || model.query.isNotEmpty()) {
                                     searching = false
@@ -302,6 +340,8 @@ fun CrabPlay(model: LibraryModel) {
                                     Page.Server -> ServerScreen(model)
                                     Page.Preferences -> Preferences(
                                         model = model,
+                                        section = settingsSection,
+                                        onSelectSection = { settingsSection = it },
                                         onOpenPlaylist = if (client != null) ({ playlist = true }) else null,
                                         onOpenSubPage = { destination ->
                                             returnToPrefs = true
@@ -319,7 +359,14 @@ fun CrabPlay(model: LibraryModel) {
                 }
 
                 if (wide) {
-                    Row(
+                    val collapsedWidth = navRailCollapsedWidthDp(isTv).dp
+                    val expandedWidth = navRailExpandedWidthDp(screenWidth.value.toInt(), isTv).dp
+                    val scrimAlpha by animateFloatAsState(
+                        targetValue = if (railExpanded) 0.34f else 0f,
+                        animationSpec = tween(180, easing = FastOutSlowInEasing),
+                        label = "railScrimAlpha",
+                    )
+                    Box(
                         Modifier
                             .fillMaxSize()
                             .background(Night)
@@ -334,14 +381,58 @@ fun CrabPlay(model: LibraryModel) {
                                 }
                             },
                     ) {
-                        NavRail(model = model, menuFocus = menuFocus) { destination ->
+                        Row(Modifier.fillMaxSize()) {
+                            Spacer(Modifier.width(collapsedWidth))
+                            VerticalDivider(thickness = 1.dp, color = Hairline.copy(alpha = 0.7f))
+                            contentArea(Modifier.weight(1f).fillMaxHeight())
+                        }
+                        if (scrimAlpha > 0.01f) {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = scrimAlpha))
+                                    .then(
+                                        if (railExpanded) {
+                                            Modifier.pointerInput(Unit) {
+                                                detectTapGestures {
+                                                    railPinnedOpen = false
+                                                    pageContentFocus.tryFocus()
+                                                }
+                                            }
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                            )
+                        }
+                        NavRail(
+                            model = model,
+                            collapsedWidth = collapsedWidth,
+                            expandedWidth = expandedWidth,
+                            expanded = railExpanded,
+                            onFocusChange = { railHasFocus = it },
+                            onToggleExpand = if (!isTv) ({ railPinnedOpen = !railPinnedOpen }) else null,
+                            onExitRight = {
+                                railPinnedOpen = false
+                                if (!pageContentFocus.tryFocus()) {
+                                    pageInitialFocus.tryFocus()
+                                }
+                            },
+                            menuFocus = menuFocus,
+                            modifier = Modifier.align(Alignment.CenterStart),
+                        ) { destination ->
+                            railPinnedOpen = false
                             returnToPrefs = false
                             searching = false
                             contentFocusTrigger++
+                            val samePage = destination == page
                             model.navigate(destination)
+                            if (samePage) {
+                                if (!pageContentFocus.tryFocus()) {
+                                    pageInitialFocus.tryFocus()
+                                }
+                            }
                         }
-                        VerticalDivider(thickness = 1.dp, color = Hairline.copy(alpha = 0.7f))
-                        contentArea(Modifier.weight(1f).fillMaxHeight())
                     }
                 } else {
                     Column(
@@ -481,6 +572,8 @@ private fun TopBar(
     isPhonePrimary: Boolean,
     twoPane: Boolean,
     searching: Boolean,
+    settingsSection: SettingsSection,
+    returnToPrefs: Boolean,
     onToggleSearch: () -> Unit,
     onPlaylist: (() -> Unit)?,
     onBack: () -> Unit,
@@ -550,6 +643,16 @@ private fun TopBar(
                     onPlaylist = onPlaylist,
                 )
             }
+        } else if (wide && page == Page.Preferences) {
+            TopBarBreadcrumb(
+                parent = stringResource(R.string.preferences),
+                current = stringResource(settingsSection.titleRes),
+            )
+        } else if (wide && returnToPrefs && page in listOf(Page.Updates, Page.Diagnostics)) {
+            TopBarBreadcrumb(
+                parent = stringResource(R.string.preferences),
+                current = stringResource(page.title()),
+            )
         } else if (!wide && page == Page.Preferences) {
             Tool(
                 label = stringResource(R.string.exit),
@@ -558,6 +661,35 @@ private fun TopBar(
                 tint = Soft,
             )
         }
+    }
+}
+
+@Composable
+private fun TopBarBreadcrumb(parent: String, current: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = parent,
+            style = MaterialTheme.typography.labelMedium,
+            color = Soft,
+            maxLines = 1,
+        )
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = Soft.copy(alpha = 0.7f),
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = current,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = Ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -729,207 +861,692 @@ private fun StatusIcon(tint: Color, dotColor: Color?, ring: Color, icon: @Compos
     }
 }
 
-/** Narrow navigation for TV and tablets with app and server versions at the bottom. */
+/** Expandable navigation rail for TV and tablets: compact icons at rest, full labels and versions on focus. */
 @Composable
 private fun NavRail(
     model: LibraryModel,
+    collapsedWidth: Dp,
+    expandedWidth: Dp,
+    expanded: Boolean,
+    onFocusChange: (Boolean) -> Unit,
+    onToggleExpand: (() -> Unit)?,
+    onExitRight: () -> Unit,
     menuFocus: FocusRequester,
+    modifier: Modifier = Modifier,
     go: (Page) -> Unit,
 ) {
     val page = model.page
     val isTv = LocalIsTv.current
-    Column(
-        Modifier
-            .width(if (isTv) 128.dp else 116.dp)
+    val animatedWidth by animateDpAsState(
+        targetValue = if (expanded) expandedWidth else collapsedWidth,
+        animationSpec = tween(200, easing = FastOutSlowInEasing),
+        label = "navRailWidth",
+    )
+    val expandedAlpha by animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (expanded) 160 else 90,
+            delayMillis = if (expanded) 40 else 0,
+            easing = FastOutSlowInEasing,
+        ),
+        label = "navRailContentAlpha",
+    )
+    val showExpanded = animatedWidth >= 136.dp
+    val horizontalPad = 10.dp
+    val iconSlotWidth = collapsedWidth - horizontalPad * 2
+
+    val versionState = resolveRailVersionState(
+        appVersionRaw = BuildConfig.VERSION_NAME,
+        serverVersionRaw = model.version,
+        localServerModuleVersion = model.serverModule?.versionName,
+        remoteAddress = model.remote,
+        connected = model.api != null && model.connectionError == 0,
+        connecting = model.connecting,
+        connectionError = model.connectionError,
+        appUpdateRaw = model.appUpdate,
+        serverUpdateRaw = model.serverUpdate,
+    )
+    val librarySubtitle = if (model.torrents.isNotEmpty()) {
+        stringResource(R.string.rail_library_count, model.torrents.size)
+    } else {
+        stringResource(R.string.rail_library_empty)
+    }
+    val lanHost = model.lanUrl?.substringAfter("://")?.substringBefore(":")
+    val serverSubtitle = when (versionState.serverStatus) {
+        RailServerStatus.Connected -> when {
+            lanHost != null -> stringResource(R.string.rail_server_lan, lanHost)
+            versionState.remote -> model.api?.baseUrl?.substringAfter("://")?.substringBefore("/")
+                ?: stringResource(R.string.server_remote_short)
+            else -> stringResource(R.string.server_local_short)
+        }
+        RailServerStatus.Connecting -> stringResource(R.string.starting)
+        RailServerStatus.Stopped -> stringResource(R.string.inactive)
+        RailServerStatus.NotInstalled -> stringResource(R.string.version_server_missing)
+        RailServerStatus.Offline -> stringResource(R.string.version_server_offline)
+    }
+
+    Row(
+        modifier = modifier
+            .width(animatedWidth)
             .fillMaxHeight()
+            .shadow(if (expanded) 14.dp else 0.dp)
             .background(Panel)
-            .padding(horizontal = 8.dp, vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .clipToBounds()
+            .onFocusChanged { onFocusChange(it.hasFocus) }
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight) {
+                    onExitRight()
+                    true
+                } else {
+                    false
+                }
+            }
+            .focusGroup(),
     ) {
-        Mascot(Modifier.padding(bottom = 4.dp).size(54.dp, 36.dp))
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .fillMaxHeight(),
         ) {
-            RailItem(
-                label = stringResource(R.string.library),
-                selected = page in listOf(Page.Library, Page.Files, Page.Edit, Page.Categories),
-                modifier = Modifier.focusRequester(menuFocus),
-                onClick = { go(Page.Library) },
-            ) { Glyph(R.drawable.round_view_list_24) }
-            RailItem(
-                label = stringResource(R.string.add),
-                selected = page == Page.Add,
-                onClick = { go(Page.Add) },
-            ) { Icon(Icons.Default.Add, null, Modifier.size(24.dp)) }
-            RailItem(
-                label = stringResource(R.string.server),
-                selected = page == Page.Server,
-                dotColor = serverDot(model),
-                onClick = { go(Page.Server) },
-            ) { Glyph(R.drawable.round_live_tv_24) }
-            RailItem(
-                label = stringResource(R.string.preferences),
-                selected = page in listOf(Page.Preferences, Page.Diagnostics),
-                onClick = { go(Page.Preferences) },
-            ) { Icon(Icons.Default.Settings, null, Modifier.size(23.dp)) }
+            val compactHeight = maxHeight < 580.dp
+            val tightHeight = maxHeight < 500.dp
+            val railVerticalPad = when {
+                tightHeight -> 10.dp
+                compactHeight -> 12.dp
+                else -> 14.dp
+            }
+            val sectionGap = if (tightHeight) 6.dp else 8.dp
+            val itemGap = if (compactHeight) 4.dp else 6.dp
+            val itemVerticalPad = when {
+                tightHeight -> 8.dp
+                compactHeight -> 9.dp
+                else -> 11.dp
+            }
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = horizontalPad, vertical = railVerticalPad),
+                verticalArrangement = Arrangement.spacedBy(sectionGap),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = if (tightHeight) 2.dp else 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier.width(iconSlotWidth),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Mascot(Modifier.size(if (tightHeight) 38.dp else 42.dp, if (tightHeight) 26.dp else 28.dp))
+                    }
+                    if (showExpanded) {
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            modifier = Modifier
+                                .weight(1f)
+                                .alpha(expandedAlpha),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (onToggleExpand != null) {
+                            RailToggleButton(
+                                expanded = true,
+                                onClick = onToggleExpand,
+                                modifier = Modifier.alpha(expandedAlpha),
+                            )
+                        }
+                    }
+                }
+                if (onToggleExpand != null && !showExpanded) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        RailToggleButton(expanded = false, onClick = onToggleExpand)
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(itemGap),
+                ) {
+                    RailItem(
+                        label = stringResource(R.string.library),
+                        subtitle = librarySubtitle,
+                        selected = page in listOf(Page.Library, Page.Files, Page.Edit, Page.Categories),
+                        expanded = showExpanded,
+                        expandedAlpha = expandedAlpha,
+                        iconSlotWidth = iconSlotWidth,
+                        verticalPadding = itemVerticalPad,
+                        modifier = Modifier.focusRequester(menuFocus),
+                        onClick = { go(Page.Library) },
+                    ) { Glyph(R.drawable.round_view_list_24) }
+                    RailItem(
+                        label = stringResource(R.string.add),
+                        subtitle = stringResource(R.string.rail_add_subtitle),
+                        selected = page == Page.Add,
+                        expanded = showExpanded,
+                        expandedAlpha = expandedAlpha,
+                        iconSlotWidth = iconSlotWidth,
+                        verticalPadding = itemVerticalPad,
+                        onClick = { go(Page.Add) },
+                    ) { Icon(Icons.Default.Add, null, Modifier.size(24.dp)) }
+                    RailItem(
+                        label = stringResource(R.string.server),
+                        subtitle = serverSubtitle,
+                        selected = page == Page.Server,
+                        expanded = showExpanded,
+                        expandedAlpha = expandedAlpha,
+                        iconSlotWidth = iconSlotWidth,
+                        dotColor = serverDot(model),
+                        verticalPadding = itemVerticalPad,
+                        onClick = { go(Page.Server) },
+                    ) { Glyph(R.drawable.round_live_tv_24) }
+                    RailItem(
+                        label = stringResource(R.string.preferences),
+                        subtitle = stringResource(R.string.rail_preferences_subtitle),
+                        selected = page in listOf(Page.Preferences, Page.Diagnostics),
+                        expanded = showExpanded,
+                        expandedAlpha = expandedAlpha,
+                        iconSlotWidth = iconSlotWidth,
+                        verticalPadding = itemVerticalPad,
+                        onClick = { go(Page.Preferences) },
+                    ) { Icon(Icons.Default.Settings, null, Modifier.size(23.dp)) }
+                }
+                RailVersionCard(
+                    model = model,
+                    state = versionState,
+                    selected = page == Page.Updates,
+                    expanded = showExpanded,
+                    expandedAlpha = expandedAlpha,
+                    compact = tightHeight,
+                    onClick = { go(Page.Updates) },
+                )
+            }
         }
-        RailVersionCard(
-            model = model,
-            selected = page == Page.Updates,
-            onClick = { go(Page.Updates) },
+        VerticalDivider(
+            thickness = 1.dp,
+            color = if (expanded) Hairline else Hairline.copy(alpha = 0.7f),
         )
     }
+}
+
+@Composable
+private fun RailToggleButton(
+    expanded: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val label = stringResource(if (expanded) R.string.rail_collapse else R.string.rail_expand)
+    val icon = if (expanded) {
+        Icons.AutoMirrored.Filled.KeyboardArrowLeft
+    } else {
+        Icons.AutoMirrored.Filled.KeyboardArrowRight
+    }
+    Box(
+        modifier = modifier
+            .size(34.dp)
+            .pressable(
+                fill = Control.copy(alpha = 0.6f),
+                shape = CircleShape,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, label, Modifier.size(20.dp), tint = Soft)
+    }
+}
+
+internal enum class RailServerStatus {
+    Connected,
+    Connecting,
+    Stopped,
+    NotInstalled,
+    Offline,
+}
+
+internal data class RailVersionState(
+    val appVersion: String,
+    val appUpdate: String?,
+    val serverVersion: String?,
+    val serverUpdate: String?,
+    val serverStatus: RailServerStatus,
+    val remote: Boolean,
+) {
+    val hasUpdate: Boolean get() = appUpdate != null || serverUpdate != null
+}
+
+internal fun navRailCollapsedWidthDp(isTv: Boolean): Int = if (isTv) 76 else 72
+
+internal fun navRailExpandedWidthDp(screenWidthDp: Int, isTv: Boolean): Int = when {
+    isTv -> 244
+    screenWidthDp >= 1040 -> 240
+    else -> 228
+}
+
+internal fun resolveRailVersionState(
+    appVersionRaw: String,
+    serverVersionRaw: String,
+    localServerModuleVersion: String?,
+    remoteAddress: String,
+    connected: Boolean,
+    connecting: Boolean,
+    connectionError: Int,
+    appUpdateRaw: String?,
+    serverUpdateRaw: String?,
+): RailVersionState {
+    val remote = remoteAddress.isNotEmpty()
+    val resolvedServerRaw = when {
+        serverVersionRaw.isNotBlank() -> serverVersionRaw
+        !remote -> localServerModuleVersion.orEmpty()
+        else -> ""
+    }
+    val serverVersion = resolvedServerRaw
+        .takeIf { it.isNotBlank() }
+        ?.let(::formatVersionTag)
+        ?.takeUnless { it == "—" }
+    val serverStatus = when {
+        connecting -> RailServerStatus.Connecting
+        connected -> RailServerStatus.Connected
+        !remote && localServerModuleVersion.isNullOrBlank() -> RailServerStatus.NotInstalled
+        !remote && (connectionError == 0 || connectionError == R.string.stopped) -> RailServerStatus.Stopped
+        else -> RailServerStatus.Offline
+    }
+    return RailVersionState(
+        appVersion = formatVersionTag(appVersionRaw),
+        appUpdate = appUpdateRaw
+            ?.takeIf { it.isNotBlank() }
+            ?.let(::formatVersionTag)
+            ?.takeUnless { it == "—" },
+        serverVersion = serverVersion,
+        serverUpdate = serverUpdateRaw
+            ?.takeIf { it.isNotBlank() }
+            ?.let(::formatVersionTag)
+            ?.takeUnless { it == "—" },
+        serverStatus = serverStatus,
+        remote = remote,
+    )
 }
 
 @Composable
 private fun RailVersionCard(
     model: LibraryModel,
+    state: RailVersionState,
     selected: Boolean,
+    expanded: Boolean,
+    expandedAlpha: Float,
+    compact: Boolean = false,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val ready = model.api != null && model.connectionError == 0
+    val palette = LocalFocusPalette.current
+    val dark = LocalDarkTheme.current
+    var focused by remember { mutableStateOf(false) }
+
     val dot = serverDot(model)
-    val appVersion = formatVersionTag(BuildConfig.VERSION_NAME)
-    val serverRaw = when {
-        model.version.isNotBlank() -> model.version
-        model.remote.isEmpty() -> model.serverModule?.versionName.orEmpty()
-        else -> ""
+    val hasUpdate = state.hasUpdate
+
+    val cardFill = when {
+        selected -> colors.primaryContainer
+        dark -> CardSurface
+        else -> Control.copy(alpha = 0.55f)
     }
-    val serverVersion = when {
-        serverRaw.isNotBlank() -> formatVersionTag(serverRaw)
-        model.connecting -> "…"
-        else -> "—"
+    val borderColor = when {
+        selected -> colors.primary.copy(alpha = 0.55f)
+        hasUpdate -> colors.primary.copy(alpha = 0.5f)
+        else -> Hairline.copy(alpha = 0.75f)
     }
-    val appUpdate = model.appUpdate?.let(::formatVersionTag)
-    val serverUpdate = model.serverUpdate?.let(::formatVersionTag)
-    val hasUpdate = appUpdate != null || serverUpdate != null
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics { this.selected = selected }
-            .pressable(
-                fill = if (selected) colors.primaryContainer else CardSurface,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(
-                    1.dp,
-                    when {
-                        selected -> colors.primary.copy(alpha = 0.55f)
-                        hasUpdate -> Accent.copy(alpha = 0.6f)
-                        else -> Hairline.copy(alpha = 0.7f)
-                    },
-                ),
-                role = if (selected) FocusRole.Selected else FocusRole.Surface,
-                onClick = onClick,
-            )
-            .padding(horizontal = 10.dp, vertical = 9.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.version_app_label),
-                    modifier = Modifier.weight(1f),
-                    color = Soft,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (appUpdate != null) {
-                    UpdateDot()
-                }
-            }
-            Text(
-                text = appVersion,
-                color = if (selected) colors.onPrimaryContainer else Ink,
-                style = MaterialTheme.typography.labelMedium.merge(TabularStyle),
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (appUpdate != null) {
-                VersionUpdateBadge(appUpdate)
+    val dividerColor = if (selected) {
+        colors.onPrimaryContainer.copy(alpha = 0.18f)
+    } else {
+        Hairline.copy(alpha = 0.55f)
+    }
+    val labelColor = when {
+        selected -> colors.onPrimaryContainer.copy(alpha = 0.75f)
+        focused -> Ink.copy(alpha = 0.78f)
+        else -> Soft
+    }
+    val primaryValueColor = if (selected) colors.onPrimaryContainer else Ink
+    val mutedValueColor = when {
+        selected -> colors.onPrimaryContainer.copy(alpha = 0.8f)
+        focused -> Ink.copy(alpha = 0.82f)
+        else -> Soft
+    }
+    val updateTextColor = if (selected || focused) colors.onPrimaryContainer else colors.primary
+
+    val serverPrimaryText: String
+    val serverEmphasized: Boolean
+    val serverValueColor: Color
+    val serverStatusNote: String?
+    val serverStatusNoteColor: Color
+    when (state.serverStatus) {
+        RailServerStatus.Connected -> {
+            serverPrimaryText = state.serverVersion ?: stringResource(R.string.connected)
+            serverEmphasized = state.serverVersion != null
+            serverValueColor = primaryValueColor
+            serverStatusNote = null
+            serverStatusNoteColor = labelColor
+        }
+        RailServerStatus.Connecting -> {
+            serverPrimaryText = stringResource(R.string.starting)
+            serverEmphasized = false
+            serverValueColor = mutedValueColor
+            serverStatusNote = null
+            serverStatusNoteColor = labelColor
+        }
+        RailServerStatus.Stopped -> {
+            if (state.serverVersion != null) {
+                serverPrimaryText = state.serverVersion
+                serverEmphasized = true
+                serverValueColor = mutedValueColor
+                serverStatusNote = stringResource(R.string.inactive)
+                serverStatusNoteColor = if (selected) colors.onPrimaryContainer.copy(alpha = 0.8f) else Soft
+            } else {
+                serverPrimaryText = stringResource(R.string.inactive)
+                serverEmphasized = false
+                serverValueColor = mutedValueColor
+                serverStatusNote = null
+                serverStatusNoteColor = labelColor
             }
         }
-        HorizontalDivider(thickness = 1.dp, color = Hairline.copy(alpha = 0.6f))
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
-                Text(
-                    text = stringResource(R.string.server),
-                    modifier = Modifier.weight(1f),
-                    color = Soft,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (serverUpdate != null) {
-                    UpdateDot()
+        RailServerStatus.NotInstalled -> {
+            serverPrimaryText = stringResource(R.string.version_server_missing)
+            serverEmphasized = false
+            serverValueColor = if (selected) colors.onPrimaryContainer else Danger
+            serverStatusNote = null
+            serverStatusNoteColor = labelColor
+        }
+        RailServerStatus.Offline -> {
+            if (state.serverVersion != null) {
+                serverPrimaryText = state.serverVersion
+                serverEmphasized = true
+                serverValueColor = mutedValueColor
+                serverStatusNote = stringResource(R.string.version_server_offline)
+                serverStatusNoteColor = if (selected) colors.onPrimaryContainer.copy(alpha = 0.85f) else Danger
+            } else {
+                serverPrimaryText = stringResource(R.string.version_server_offline)
+                serverEmphasized = false
+                serverValueColor = if (selected) colors.onPrimaryContainer else Danger
+                serverStatusNote = null
+                serverStatusNoteColor = labelColor
+            }
+        }
+    }
+
+    val headerPillBg by animateColorAsState(
+        targetValue = if (selected || focused) colors.primary else colors.primaryContainer,
+        animationSpec = tween(140, easing = FastOutSlowInEasing),
+        label = "railUpdateHeaderBg",
+    )
+    val headerPillFg by animateColorAsState(
+        targetValue = if (selected || focused) colors.onPrimary else colors.onPrimaryContainer,
+        animationSpec = tween(140, easing = FastOutSlowInEasing),
+        label = "railUpdateHeaderFg",
+    )
+    val headerPillBorder by animateColorAsState(
+        targetValue = if (selected || focused) Color.Transparent else colors.primary.copy(alpha = 0.3f),
+        animationSpec = tween(140, easing = FastOutSlowInEasing),
+        label = "railUpdateHeaderBorder",
+    )
+    val quietHeaderFg by animateColorAsState(
+        targetValue = when {
+            selected -> colors.primary
+            focused -> Ink
+            else -> Soft
+        },
+        animationSpec = tween(140, easing = FastOutSlowInEasing),
+        label = "railQuietHeaderFg",
+    )
+    val quietChevronTint by animateColorAsState(
+        targetValue = when {
+            selected -> colors.primary
+            focused -> palette.ring
+            else -> Soft
+        },
+        animationSpec = tween(140, easing = FastOutSlowInEasing),
+        label = "railQuietChevronTint",
+    )
+
+    val updatesLabel = stringResource(if (hasUpdate) R.string.version_update_action else R.string.page_updates)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                this.selected = selected
+                if (!expanded) {
+                    this.contentDescription = "$updatesLabel. ${state.appVersion}, $serverPrimaryText"
                 }
             }
-            Text(
-                text = serverVersion,
-                color = when {
-                    selected -> colors.onPrimaryContainer
-                    ready -> Ink
-                    else -> Soft
-                },
-                style = MaterialTheme.typography.labelMedium.merge(TabularStyle),
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (serverUpdate != null) {
-                VersionUpdateBadge(serverUpdate)
+            .pressable(
+                fill = cardFill,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, borderColor),
+                role = if (selected) FocusRole.Selected else FocusRole.Surface,
+                onFocusChange = { focused = it },
+                onClick = onClick,
+            ),
+    ) {
+        if (!expanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (hasUpdate) {
+                    Box(
+                        modifier = Modifier
+                            .clip(PillShape)
+                            .background(headerPillBg)
+                            .border(1.dp, headerPillBorder, PillShape)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "↑",
+                            color = headerPillFg,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                } else {
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = null,
+                        tint = quietHeaderFg,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                VersionStatusDot(
+                    color = dot,
+                    halo = state.serverStatus != RailServerStatus.Connecting,
+                )
+            }
+        } else {
+            val cardVerticalPad = if (compact) 8.dp else 10.dp
+            val blockGap = if (compact) 6.dp else 7.dp
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(expandedAlpha)
+                    .padding(horizontal = 11.dp, vertical = cardVerticalPad),
+                verticalArrangement = Arrangement.spacedBy(blockGap),
+            ) {
+                if (hasUpdate) {
+                    val pillShape = RoundedCornerShape(8.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(pillShape)
+                            .background(headerPillBg)
+                            .border(1.dp, headerPillBorder, pillShape)
+                            .padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "↑ ${stringResource(R.string.version_update_action)}",
+                            modifier = Modifier.weight(1f),
+                            color = headerPillFg,
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.1.sp),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = headerPillFg,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.page_updates),
+                            modifier = Modifier.weight(1f),
+                            color = quietHeaderFg,
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.1.sp),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = quietChevronTint,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                    HorizontalDivider(thickness = 1.dp, color = dividerColor)
+                }
+
+                ExpandedVersionRow(
+                    label = stringResource(R.string.version_app_label),
+                    value = state.appVersion,
+                    valueColor = primaryValueColor,
+                    labelColor = labelColor,
+                    updateTag = state.appUpdate,
+                    updateColor = updateTextColor,
+                )
+
+                HorizontalDivider(thickness = 1.dp, color = dividerColor)
+
+                ExpandedVersionRow(
+                    label = stringResource(R.string.server),
+                    value = serverPrimaryText,
+                    valueColor = serverValueColor,
+                    labelColor = labelColor,
+                    updateTag = state.serverUpdate,
+                    updateColor = updateTextColor,
+                    statusDot = dot,
+                    statusDotHalo = state.serverStatus != RailServerStatus.Connecting,
+                    statusNote = serverStatusNote,
+                    statusNoteColor = serverStatusNoteColor,
+                    emphasizedValue = serverEmphasized,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun UpdateDot() {
+private fun ExpandedVersionRow(
+    label: String,
+    value: String,
+    valueColor: Color,
+    labelColor: Color,
+    updateTag: String?,
+    updateColor: Color,
+    statusDot: Color? = null,
+    statusDotHalo: Boolean = false,
+    statusNote: String? = null,
+    statusNoteColor: Color = labelColor,
+    emphasizedValue: Boolean = true,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (statusDot != null) {
+                VersionStatusDot(color = statusDot, halo = statusDotHalo)
+            }
+            Text(
+                text = label,
+                modifier = Modifier.weight(1f),
+                color = labelColor,
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.1.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = value,
+                color = valueColor,
+                style = if (emphasizedValue) {
+                    MaterialTheme.typography.titleSmall.merge(TabularStyle)
+                } else {
+                    MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.sp).merge(TabularStyle)
+                },
+                fontWeight = if (emphasizedValue) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (statusNote != null || updateTag != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (statusNote != null) {
+                    Text(
+                        text = statusNote,
+                        color = statusNoteColor,
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.1.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                if (updateTag != null) {
+                    Text(
+                        text = "↑ $updateTag",
+                        color = updateColor,
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.1.sp).merge(TabularStyle),
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VersionStatusDot(color: Color, halo: Boolean) {
     Box(
         modifier = Modifier
             .size(10.dp)
             .clip(CircleShape)
-            .background(Accent.copy(alpha = 0.25f)),
+            .background(if (halo) color.copy(alpha = 0.22f) else Color.Transparent),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(6.dp).clip(CircleShape).background(Accent))
-    }
-}
-
-@Composable
-private fun VersionUpdateBadge(version: String) {
-    val colors = MaterialTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .clip(PillShape)
-            .background(colors.primaryContainer)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-    ) {
-        Text(
-            text = "↑ $version",
-            color = colors.onPrimaryContainer,
-            style = MaterialTheme.typography.labelSmall.merge(TabularStyle),
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Box(Modifier.size(6.dp).clip(CircleShape).background(color))
     }
 }
 
@@ -943,10 +1560,15 @@ internal fun formatVersionTag(raw: String): String {
 @Composable
 private fun RailItem(
     label: String,
+    subtitle: String,
     selected: Boolean,
+    expanded: Boolean,
+    expandedAlpha: Float,
+    iconSlotWidth: Dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     dotColor: Color? = null,
+    verticalPadding: Dp = 10.dp,
     icon: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -958,10 +1580,15 @@ private fun RailItem(
         selected -> colors.primaryContainer
         else -> Panel
     }
-    Column(
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .semantics { this.selected = selected }
+            .semantics(mergeDescendants = true) {
+                this.selected = selected
+                if (!expanded) {
+                    this.contentDescription = "$label. $subtitle"
+                }
+            }
             .pressable(
                 fill = if (selected) colors.primaryContainer else Color.Transparent,
                 shape = RoundedCornerShape(12.dp),
@@ -969,32 +1596,60 @@ private fun RailItem(
                 onFocusChange = { focused = it },
                 onClick = onClick,
             )
-            .padding(horizontal = 6.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+            .padding(
+                top = verticalPadding,
+                bottom = verticalPadding,
+                end = if (expanded) 10.dp else 0.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        StatusIcon(
-            tint = when {
-                selected -> colors.primary
-                focused -> palette.ring
-                else -> Soft
-            },
-            dotColor = dotColor,
-            ring = ringBg,
-            icon = icon,
-        )
-        Text(
-            text = label,
-            color = when {
-                selected -> colors.onPrimaryContainer
-                focused -> Ink
-                else -> Soft
-            },
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Box(
+            modifier = Modifier.width(iconSlotWidth),
+            contentAlignment = Alignment.Center,
+        ) {
+            StatusIcon(
+                tint = when {
+                    selected -> colors.primary
+                    focused -> palette.ring
+                    else -> Soft
+                },
+                dotColor = dotColor,
+                ring = ringBg,
+                icon = icon,
+            )
+        }
+        if (expanded) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .alpha(expandedAlpha),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    text = label,
+                    color = when {
+                        selected -> colors.onPrimaryContainer
+                        focused -> Ink
+                        else -> Soft
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    color = when {
+                        selected -> colors.onPrimaryContainer.copy(alpha = 0.74f)
+                        focused -> Ink.copy(alpha = 0.72f)
+                        else -> Soft.copy(alpha = 0.85f)
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 

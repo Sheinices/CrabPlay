@@ -28,5 +28,17 @@
     <string name="diagnostics_show">Show performance metrics</string>
     <string name="diagnostics_hide">Hide performance metrics</string>
     <string name="diagnostics_collecting">Measuring…</string>
-    <string name="diagnostics_overlay">CPU %1$.0f%%  ·  PSS %2$s\n%3$.1f Mbps  ·  %4$.1f MiB</string>
+    <string name="diagnostics_overlay">CPU %1$.0f%%  ·  PSS %2$s\nPlayer %3$.1f Mbps  ·  %4$.1f MiB</string>
+    <string name="meter_local">Local</string>
+    <string name="meter_remote">Remote</string>
+    <string name="meter_rate">File %1$.1f Mbps</string>
+    <string name="meter_reserve">Data buffered</string>
+    <string name="meter_waiting">Waiting for peers</string>
+    <string name="meter_torrent">Torrent %1$.1f Mbps</string>
+    <string name="meter_peers">Peers %1$s</string>
+    <string name="meter_seeds">Seeds %1$d</string>
+    <string name="meter_cache">Cache %1$.1f of %2$.0f MiB</string>
+    <string name="meter_ahead">Ahead %1$.1f MiB</string>
+    <string name="meter_buffer">Buffer %1$.1f s</string>
+    <string name="meter_seek">Seek %1$.2f s</string>
 </resources>

@@ -37,6 +37,76 @@ class CrabApiTest {
     }
 
     @Test
+    fun playerReadsVerifiedRangesThroughTheAuthenticatedServerPath() = runBlocking {
+        val client = CrabApi(api.baseUrl, ServerLogin("viewer", "secret"))
+        val response = """
+            {
+                "Hash":"$hash", "FileId":2, "FileLength":8000000000,
+                "Server":"CrabServer 0.3.5", "Capacity":4096, "Filled":4000,
+                "Ahead":512, "Ranges":[[0,512],[7999999888,8000000000]],
+                "Torrent":{"download_speed":0,"active_peers":4,"connected_seeders":2}
+            }
+        """.trimIndent()
+        server.enqueue(MockResponse().setBody(response))
+        val cache = client.playbackCache(hash, 2)
+        val call = server.takeRequest()
+        assertEquals("/proxy/cache", call.path)
+        assertEquals(ServerLogin("viewer", "secret").authorization(), call.getHeader("Authorization"))
+        val query = JsonParser.parseString(call.body.readUtf8()).asJsonObject
+        assertEquals("get", query.get("action").asString)
+        assertEquals(2, query.get("playback_file").asInt)
+        assertEquals(hash, query.get("hash").asString)
+        assertEquals(512L, cache.ahead)
+        assertEquals(0L, cache.speed)
+        assertEquals(4, cache.peers)
+        assertEquals(8_000_000_000L, cache.ranges.last().end)
+        assertEquals("CrabServer 0.3.5", cache.server)
+    }
+
+    @Test
+    fun playerRejectsStaleOutOfBoundsAndOversizedCacheReports() {
+        val base = """
+            {
+                "Hash":"$hash","FileId":1,"FileLength":24,"Capacity":32,
+                "Filled":8,"Ranges":[[0,8]],"Torrent":{}
+            }
+        """.trimIndent()
+        for (invalid in listOf(
+            base.replace(hash, hash.reversed()),
+            base.replace("\"FileId\":1", "\"FileId\":2"),
+            base.replace("[0,8]", "[6,25]"),
+            base.replace("[0,8]", "[8,8]"),
+            base.replace("[0,8]", "[0,6],[4,9]"),
+            base + " ".repeat(512 * 1024),
+        )) {
+            server.enqueue(MockResponse().setBody(invalid))
+            assertThrows(IOException::class.java) {
+                runBlocking { api.playbackCache(hash, 1) }
+            }
+        }
+    }
+
+    @Test
+    fun oldServerOnlyMapsCompletedPiecesOfAnUnambiguousFile() {
+        val base = """
+            {
+                "Hash":"$hash","Capacity":32,"Filled":17,"PiecesLength":4,
+                "Pieces":{
+                    "3":{"Id":3,"Completed":true},
+                    "0":{"Id":0,"Completed":true},
+                    "2":{"Id":2,"Completed":false},
+                    "1":{"Id":1,"Completed":true}
+                },
+                "Torrent":{"torrent_size":14,"file_stats":[{"id":1,"length":14}]}
+            }
+        """.trimIndent()
+        fun read(json: String) = JsonParser.parseString(json).asJsonObject.playbackCache(hash, 1)
+        assertEquals(listOf(CacheRange(0, 8), CacheRange(12, 14)), read(base).ranges)
+        assertTrue(read(base.replace("\"length\":14", "\"length\":10")).ranges.isEmpty())
+        assertTrue(read(base.replace("[{", "[{}, {")).ranges.isEmpty())
+    }
+
+    @Test
     fun serverAddressRejectsCredentialsQueriesAndUnknownSchemes() {
         val invalid = listOf(
             "http://name:secret@example.org/",

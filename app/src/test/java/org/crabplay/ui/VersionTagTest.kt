@@ -1,9 +1,11 @@
 package org.crabplay.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import org.crabplay.R
 import org.crabplay.isNewerVersion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -52,5 +54,140 @@ class VersionTagTest {
         assertEquals(120f, spec.calculateScrollDistance(offset = 540f, size = 60f, containerSize = 600f), 0.1f)
         // Item taller than viewport aligns its top.
         assertTrue(spec.calculateScrollDistance(offset = -120f, size = 700f, containerSize = 600f) == -120f)
+    }
+
+    @Test
+    fun adaptsNavRailWidthsForCollapsedAndExpandedModes() {
+        assertEquals(76, navRailCollapsedWidthDp(isTv = true))
+        assertEquals(72, navRailCollapsedWidthDp(isTv = false))
+        assertEquals(244, navRailExpandedWidthDp(screenWidthDp = 960, isTv = true))
+        assertEquals(244, navRailExpandedWidthDp(screenWidthDp = 800, isTv = true))
+        assertEquals(228, navRailExpandedWidthDp(screenWidthDp = 800, isTv = false))
+        assertEquals(228, navRailExpandedWidthDp(screenWidthDp = 1039, isTv = false))
+        assertEquals(240, navRailExpandedWidthDp(screenWidthDp = 1040, isTv = false))
+        assertEquals(240, navRailExpandedWidthDp(screenWidthDp = 1280, isTv = false))
+        assertEquals(6, SettingsSection.entries.size)
+    }
+
+    @Test
+    fun resolvesRailVersionStateAcrossServerAndUpdateModes() {
+        val connectedLocal = resolveRailVersionState(
+            appVersionRaw = "1.1.9",
+            serverVersionRaw = "CrabServer 0.2.0",
+            localServerModuleVersion = "0.2.0",
+            remoteAddress = "",
+            connected = true,
+            connecting = false,
+            connectionError = 0,
+            appUpdateRaw = null,
+            serverUpdateRaw = null,
+        )
+        assertEquals("v1.1.9", connectedLocal.appVersion)
+        assertEquals("v0.2.0", connectedLocal.serverVersion)
+        assertEquals(RailServerStatus.Connected, connectedLocal.serverStatus)
+        assertFalse(connectedLocal.hasUpdate)
+        assertFalse(connectedLocal.remote)
+
+        val remoteWithUpdates = resolveRailVersionState(
+            appVersionRaw = "1.1.9",
+            serverVersionRaw = "CrabServer 0.2.0",
+            localServerModuleVersion = null,
+            remoteAddress = "http://192.168.1.10:8090",
+            connected = true,
+            connecting = false,
+            connectionError = 0,
+            appUpdateRaw = "1.1.10",
+            serverUpdateRaw = "0.2.1",
+        )
+        assertTrue(remoteWithUpdates.remote)
+        assertTrue(remoteWithUpdates.hasUpdate)
+        assertEquals("v1.1.10", remoteWithUpdates.appUpdate)
+        assertEquals("v0.2.1", remoteWithUpdates.serverUpdate)
+
+        val connecting = resolveRailVersionState(
+            appVersionRaw = "1.1.9",
+            serverVersionRaw = "",
+            localServerModuleVersion = "0.2.0",
+            remoteAddress = "",
+            connected = false,
+            connecting = true,
+            connectionError = 0,
+            appUpdateRaw = "   ",
+            serverUpdateRaw = "CrabServer ",
+        )
+        assertEquals(RailServerStatus.Connecting, connecting.serverStatus)
+        assertNull(connecting.appUpdate)
+        assertNull(connecting.serverUpdate)
+        assertFalse(connecting.hasUpdate)
+
+        val stoppedLocal = resolveRailVersionState(
+            appVersionRaw = "1.1.9",
+            serverVersionRaw = "",
+            localServerModuleVersion = "0.2.0",
+            remoteAddress = "",
+            connected = false,
+            connecting = false,
+            connectionError = R.string.stopped,
+            appUpdateRaw = null,
+            serverUpdateRaw = null,
+        )
+        assertEquals(RailServerStatus.Stopped, stoppedLocal.serverStatus)
+        assertEquals("v0.2.0", stoppedLocal.serverVersion)
+
+        val missingLocal = resolveRailVersionState(
+            appVersionRaw = "1.1.9",
+            serverVersionRaw = "",
+            localServerModuleVersion = null,
+            remoteAddress = "",
+            connected = false,
+            connecting = false,
+            connectionError = R.string.server_removed,
+            appUpdateRaw = null,
+            serverUpdateRaw = null,
+        )
+        assertEquals(RailServerStatus.NotInstalled, missingLocal.serverStatus)
+        assertNull(missingLocal.serverVersion)
+
+        val failedLocal = resolveRailVersionState(
+            appVersionRaw = "1.1.9",
+            serverVersionRaw = "",
+            localServerModuleVersion = "0.2.0",
+            remoteAddress = "",
+            connected = false,
+            connecting = false,
+            connectionError = R.string.start_failed,
+            appUpdateRaw = null,
+            serverUpdateRaw = null,
+        )
+        assertEquals(RailServerStatus.Offline, failedLocal.serverStatus)
+        assertEquals("v0.2.0", failedLocal.serverVersion)
+
+        val offlineRemote = resolveRailVersionState(
+            appVersionRaw = "1.1.9",
+            serverVersionRaw = "",
+            localServerModuleVersion = "0.2.0",
+            remoteAddress = "http://192.168.1.10:8090",
+            connected = false,
+            connecting = false,
+            connectionError = R.string.connection_failed,
+            appUpdateRaw = null,
+            serverUpdateRaw = null,
+        )
+        assertEquals(RailServerStatus.Offline, offlineRemote.serverStatus)
+        assertNull(offlineRemote.serverVersion)
+
+        val transientDropRemote = resolveRailVersionState(
+            appVersionRaw = "1.1.9",
+            serverVersionRaw = "CrabServer 0.2.0",
+            localServerModuleVersion = null,
+            remoteAddress = "http://192.168.1.10:8090",
+            connected = false,
+            connecting = false,
+            connectionError = R.string.connection_failed,
+            appUpdateRaw = null,
+            serverUpdateRaw = null,
+        )
+        assertEquals(RailServerStatus.Offline, transientDropRemote.serverStatus)
+        assertEquals("v0.2.0", transientDropRemote.serverVersion)
     }
 }

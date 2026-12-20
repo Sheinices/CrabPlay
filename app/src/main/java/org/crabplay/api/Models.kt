@@ -60,6 +60,7 @@ data class ServerSettings(
     @SerializedName("EnableRutorSearch") val enableRutorSearch: Boolean? = null,
     @SerializedName("EnableTorznabSearch") val enableTorznabSearch: Boolean? = null,
     @SerializedName("ReaderReadAHead") val readAhead: Int? = null,
+    @SerializedName("AdaptivePreload") val adaptivePreload: Boolean? = null,
     @SerializedName("TorrentDisconnectTimeout") val disconnectTimeout: Int? = null,
     @SerializedName("EnableIPv6") val enableIpv6: Boolean? = null,
     @SerializedName("DisableTCP") val disableTcp: Boolean? = null,

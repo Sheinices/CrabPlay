@@ -12,24 +12,42 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -42,12 +60,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
@@ -58,8 +87,10 @@ import org.crabplay.BuildConfig
 import org.crabplay.LibraryModel
 import org.crabplay.Page
 import org.crabplay.R
+import org.crabplay.diagnostics.DiagnosticsContent
 import org.crabplay.server.LanServer
 import org.crabplay.server.LanServerDiscovery
+import org.crabplay.updates.UpdatesContent
 import java.io.IOException
 
 @Composable
@@ -329,12 +360,344 @@ private fun FindServer(enabled: Boolean, localUrl: String?, onSelect: (LanServer
     }
 }
 
+enum class SettingsSection(@get:StringRes val titleRes: Int) {
+    Playback(R.string.playback),
+    Appearance(R.string.appearance),
+    ServerAndTools(R.string.tools_and_server),
+    Diagnostics(R.string.page_diagnostics),
+    Updates(R.string.page_updates),
+    System(R.string.settings_system_exit),
+}
+
 @Composable
 fun Preferences(
     model: LibraryModel,
+    section: SettingsSection = SettingsSection.Playback,
+    onSelectSection: (SettingsSection) -> Unit = {},
     onOpenPlaylist: (() -> Unit)? = null,
     onOpenSubPage: (Page) -> Unit = model::navigate,
     onExit: (() -> Unit)? = null,
+) {
+    if (LocalWide.current) {
+        WidePreferences(
+            model = model,
+            section = section,
+            onSelectSection = onSelectSection,
+            onOpenPlaylist = onOpenPlaylist,
+            onExit = onExit,
+        )
+    } else {
+        PhonePreferences(
+            model = model,
+            onOpenPlaylist = onOpenPlaylist,
+            onOpenSubPage = onOpenSubPage,
+            onExit = onExit,
+        )
+    }
+}
+
+@Composable
+private fun WidePreferences(
+    model: LibraryModel,
+    section: SettingsSection,
+    onSelectSection: (SettingsSection) -> Unit,
+    onOpenPlaylist: (() -> Unit)?,
+    onExit: (() -> Unit)?,
+) {
+    val isTv = LocalIsTv.current
+    val inputModeManager = LocalInputModeManager.current
+    val keyboardNav = isTv || inputModeManager.inputMode == InputMode.Keyboard
+    val detailFocus = remember { FocusRequester() }
+    val initialFocus = LocalPageInitialFocus.current
+    val ready = model.api != null && model.connectionError == 0
+    val serverStatusDot = when {
+        model.connecting -> Soft
+        ready -> Online
+        else -> Danger
+    }
+    val availableUpdate = model.appUpdate ?: model.serverUpdate
+    val primarySections = remember {
+        listOf(
+            SettingsSection.Playback,
+            SettingsSection.Appearance,
+            SettingsSection.ServerAndTools,
+            SettingsSection.Diagnostics,
+            SettingsSection.Updates,
+        )
+    }
+
+    Row(Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .width(if (isTv) 252.dp else 224.dp)
+                .fillMaxHeight()
+                .focusGroup()
+                .verticalScroll(rememberScrollState())
+                .padding(top = 6.dp, bottom = if (isTv) 32.dp else 20.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            primarySections.forEach { item ->
+                val active = item == section
+                SettingsCategoryRow(
+                    section = item,
+                    selected = active,
+                    modifier = Modifier
+                        .then(if (active && initialFocus != null) Modifier.focusRequester(initialFocus) else Modifier)
+                        .onPreviewKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight) {
+                                if (section != item) onSelectSection(item)
+                                detailFocus.tryFocus()
+                            } else {
+                                false
+                            }
+                        },
+                    onFocused = {
+                        if (keyboardNav && section != item) onSelectSection(item)
+                    },
+                    onClick = {
+                        if (section != item) onSelectSection(item)
+                        if (keyboardNav) detailFocus.tryFocus()
+                    },
+                    trailing = {
+                        when (item) {
+                            SettingsSection.ServerAndTools -> {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(serverStatusDot.copy(alpha = 0.22f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(Modifier.size(6.dp).clip(CircleShape).background(serverStatusDot))
+                                }
+                            }
+                            SettingsSection.Updates -> {
+                                if (availableUpdate != null) {
+                                    val colors = MaterialTheme.colorScheme
+                                    Text(
+                                        text = "↑ ${formatVersionTag(availableUpdate)}",
+                                        color = if (active) colors.onPrimaryContainer else colors.primary,
+                                        style = MaterialTheme.typography.labelSmall.merge(TabularStyle),
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                            else -> Unit
+                        }
+                    },
+                )
+            }
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                thickness = 1.dp,
+                color = Hairline.copy(alpha = 0.65f),
+            )
+            val systemActive = section == SettingsSection.System
+            SettingsCategoryRow(
+                section = SettingsSection.System,
+                selected = systemActive,
+                modifier = Modifier
+                    .then(if (systemActive && initialFocus != null) Modifier.focusRequester(initialFocus) else Modifier)
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight) {
+                            if (section != SettingsSection.System) onSelectSection(SettingsSection.System)
+                            detailFocus.tryFocus()
+                        } else {
+                            false
+                        }
+                    },
+                onFocused = {
+                    if (keyboardNav && section != SettingsSection.System) onSelectSection(SettingsSection.System)
+                },
+                onClick = {
+                    if (section != SettingsSection.System) onSelectSection(SettingsSection.System)
+                    if (keyboardNav) detailFocus.tryFocus()
+                },
+            )
+        }
+        VerticalDivider(
+            modifier = Modifier.padding(horizontal = if (isTv) 22.dp else 16.dp),
+            thickness = 1.dp,
+            color = Hairline.copy(alpha = 0.7f),
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .focusRequester(detailFocus)
+                .focusGroup(),
+            contentAlignment = Alignment.TopStart,
+        ) {
+            key(section) {
+                Form {
+                    when (section) {
+                        SettingsSection.Playback -> PlayerPreference(model)
+                        SettingsSection.Appearance -> Appearance(model, showHeader = false)
+                        SettingsSection.ServerAndTools -> ServerToolsSection(model, onOpenPlaylist)
+                        SettingsSection.Diagnostics -> DiagnosticsContent(model)
+                        SettingsSection.Updates -> UpdatesContent { LocalComponents(model, it) }
+                        SettingsSection.System -> {
+                            SurfaceGroup(padding = 4.dp) {
+                                NotificationRow { model.message = R.string.no_handler }
+                                GroupDivider(inset = 12.dp)
+                                AndroidOptions(model)
+                            }
+                            SectionHeader(R.string.about)
+                            AboutAndExitCard(model, onExit)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCategoryRow(
+    section: SettingsSection,
+    selected: Boolean,
+    onFocused: () -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    trailing: @Composable () -> Unit = {},
+) {
+    val colors = MaterialTheme.colorScheme
+    val palette = LocalFocusPalette.current
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = if (LocalIsTv.current) 52.dp else 46.dp)
+            .semantics { this.selected = selected }
+            .pressable(
+                fill = if (selected) colors.primaryContainer else Color.Transparent,
+                shape = shape,
+                border = if (selected) BorderStroke(1.dp, colors.primary.copy(alpha = 0.4f)) else null,
+                role = if (selected) FocusRole.Selected else FocusRole.Surface,
+                onFocusChange = {
+                    focused = it
+                    if (it) onFocused()
+                },
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(11.dp),
+    ) {
+        val iconTint = when {
+            selected -> colors.primary
+            focused -> palette.ring
+            else -> Soft
+        }
+        CompositionLocalProvider(LocalContentColor provides iconTint) {
+            SettingsCategoryIcon(section)
+        }
+        Text(
+            text = stringResource(section.titleRes),
+            modifier = Modifier.weight(1f),
+            color = when {
+                selected -> colors.onPrimaryContainer
+                focused -> Ink
+                else -> Soft
+            },
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        trailing()
+    }
+}
+
+@Composable
+private fun SettingsCategoryIcon(section: SettingsSection) {
+    when (section) {
+        SettingsSection.Playback -> Icon(Icons.Default.PlayArrow, null, Modifier.size(20.dp))
+        SettingsSection.Appearance -> Glyph(R.drawable.ic_lightbulb)
+        SettingsSection.ServerAndTools -> Glyph(R.drawable.round_live_tv_24)
+        SettingsSection.Diagnostics -> Glyph(R.drawable.player_chart)
+        SettingsSection.Updates -> Icon(Icons.Default.Refresh, null, Modifier.size(20.dp))
+        SettingsSection.System -> Icon(Icons.Default.Settings, null, Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun ServerToolsSection(
+    model: LibraryModel,
+    onOpenPlaylist: (() -> Unit)?,
+) {
+    val ready = model.api != null && model.connectionError == 0
+    SurfaceGroup(padding = 4.dp) {
+        SettingRow(
+            label = stringResource(R.string.server),
+            subtitle = model.api?.baseUrl?.substringAfter("://")
+                ?: stringResource(if (model.connecting) R.string.starting else R.string.stopped),
+            onClick = { model.navigate(Page.Server) },
+            enabled = !model.busy,
+            icon = { Glyph(R.drawable.round_live_tv_24) },
+            badge = {
+                StatusPill(
+                    text = stringResource(if (ready) R.string.connected else R.string.stopped),
+                    color = if (ready) OnOnlineContainer else Soft,
+                    containerColor = if (ready) OnlineContainer else Control,
+                    dotColor = if (ready) Online else Danger,
+                )
+            },
+        )
+        if (onOpenPlaylist != null) {
+            GroupDivider(inset = 12.dp)
+            SettingRow(
+                label = stringResource(R.string.playlist),
+                subtitle = stringResource(R.string.playlist_subtitle),
+                onClick = onOpenPlaylist,
+                icon = { Glyph(R.drawable.ic_outline_playlist_play) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutAndExitCard(
+    model: LibraryModel,
+    onExit: (() -> Unit)?,
+) {
+    SurfaceGroup(padding = 16.dp, spacing = 12.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Mascot(Modifier.size(54.dp, 36.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "${stringResource(R.string.app_name)} ${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                if (model.version.isNotBlank()) {
+                    Caption(model.version)
+                }
+            }
+        }
+        if (onExit != null) {
+            Action(
+                label = stringResource(R.string.exit),
+                onClick = onExit,
+                modifier = Modifier.fillMaxWidth(),
+                danger = model.remote.isEmpty() && model.api != null,
+                compact = true,
+            ) { Glyph(R.drawable.ic_outline_exit_to_app) }
+        }
+    }
+}
+
+@Composable
+private fun PhonePreferences(
+    model: LibraryModel,
+    onOpenPlaylist: (() -> Unit)?,
+    onOpenSubPage: (Page) -> Unit,
+    onExit: (() -> Unit)?,
 ) {
     val ready = model.api != null && model.connectionError == 0
     Form {
@@ -407,33 +770,7 @@ fun Preferences(
         }
 
         SectionHeader(R.string.about)
-        SurfaceGroup(padding = 16.dp, spacing = 12.dp) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Mascot(Modifier.size(54.dp, 36.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "${stringResource(R.string.app_name)} ${BuildConfig.VERSION_NAME}",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    if (model.version.isNotBlank()) {
-                        Caption(model.version)
-                    }
-                }
-            }
-            if (onExit != null) {
-                Action(
-                    label = stringResource(R.string.exit),
-                    onClick = onExit,
-                    modifier = Modifier.fillMaxWidth(),
-                    danger = model.remote.isEmpty() && model.api != null,
-                    compact = true,
-                ) { Glyph(R.drawable.ic_outline_exit_to_app) }
-            }
-        }
+        AboutAndExitCard(model, onExit)
     }
 }
 

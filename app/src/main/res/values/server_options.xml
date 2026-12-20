@@ -7,6 +7,8 @@
     <string name="options_cache_error">Укажите от 0,015625 до 32 768 МиБ.</string>
     <string name="options_memory_limit">На все раздачи доступно до %1$d МиБ оперативной памяти. Для большего кэша включите запись на диск.</string>
     <string name="options_preload" formatted="false">Предзагрузка, % от кэша</string>
+    <string name="options_adaptive_preload">Адаптивная предзагрузка</string>
+    <string name="options_adaptive_hint">На быстрой раздаче сервер может начать просмотр раньше. Указанный процент задаёт верхнюю границу. При 0 предзагрузка выключена.</string>
     <string name="options_preload_error">Укажите целое число от 0 до 100.</string>
     <string name="options_track_time">Хранить позицию просмотра на сервере</string>
 

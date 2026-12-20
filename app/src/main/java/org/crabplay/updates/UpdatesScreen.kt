@@ -61,8 +61,13 @@ import java.io.IOException
 @Composable
 internal fun UpdatesScreen(components: @Composable (UpdateCheck) -> Unit) {
     Form {
-        AppUpdate(components)
+        UpdatesContent(components)
     }
+}
+
+@Composable
+internal fun UpdatesContent(components: @Composable (UpdateCheck) -> Unit) {
+    AppUpdate(components)
 }
 
 @Composable

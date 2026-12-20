@@ -56,28 +56,33 @@ import java.util.Date
 
 @Composable
 fun DiagnosticsScreen(model: LibraryModel) {
-    val client = model.api
     Form {
-        SectionHeader(R.string.diagnostics_connection)
-        if (client == null) {
-            SurfaceGroup(padding = 16.dp, spacing = 12.dp) {
-                InlineBanner(
-                    text = stringResource(if (model.connecting) R.string.starting else R.string.connection_failed),
-                    error = !model.connecting,
-                )
-                Action(
-                    stringResource(R.string.retry),
-                    model::reconnect,
-                    Modifier.fillMaxWidth(),
-                    primary = true,
-                    enabled = !model.connecting,
-                )
-            }
-        } else {
-            key(client) { SpeedPanel(client) }
-        }
-        SessionHistory()
+        DiagnosticsContent(model)
     }
+}
+
+@Composable
+fun DiagnosticsContent(model: LibraryModel) {
+    val client = model.api
+    SectionHeader(R.string.diagnostics_connection)
+    if (client == null) {
+        SurfaceGroup(padding = 16.dp, spacing = 12.dp) {
+            InlineBanner(
+                text = stringResource(if (model.connecting) R.string.starting else R.string.connection_failed),
+                error = !model.connecting,
+            )
+            Action(
+                stringResource(R.string.retry),
+                model::reconnect,
+                Modifier.fillMaxWidth(),
+                primary = true,
+                enabled = !model.connecting,
+            )
+        }
+    } else {
+        key(client) { SpeedPanel(client) }
+    }
+    SessionHistory()
 }
 
 @Composable

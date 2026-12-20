@@ -28,7 +28,6 @@ import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.C
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -44,6 +43,7 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import org.crabplay.R
 import org.crabplay.api.CrabApi
+import org.crabplay.diagnostics.CacheStrip
 import org.crabplay.diagnostics.PlaybackMeter
 import org.crabplay.ui.FocusAccent
 import java.util.concurrent.TimeUnit
@@ -52,6 +52,7 @@ import java.util.concurrent.TimeUnit
 class PlayerActivity : Activity(), Player.Listener {
     private val playerScope = MainScope()
     private lateinit var playbackMeter: PlaybackMeter
+    private lateinit var playbackBuffer: PlaybackBuffer
     private lateinit var playerView: PlayerView
     private lateinit var source: CrabApi
     private lateinit var stream: Uri
@@ -87,11 +88,16 @@ class PlayerActivity : Activity(), Player.Listener {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.setBackgroundDrawableResource(android.R.color.black)
         setContentView(R.layout.player_activity)
+        playerView = findViewById(R.id.player_view)
+        val timeBar = playerView.findViewById<DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)
         playbackMeter = PlaybackMeter(
             findViewById(R.id.player_metrics),
             findViewById(R.id.player_chart),
             historyKey,
             mediaTitle,
+            source,
+            intent.getLongExtra(EXTRA_LENGTH, 0L),
+            timeBar?.let(::CacheStrip),
         )
         val root = findViewById<View>(android.R.id.content)
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
@@ -104,18 +110,18 @@ class PlayerActivity : Activity(), Player.Listener {
         findViewById<View>(R.id.player_external).setOnClickListener { switchPlayer() }
 
         val header = findViewById<View>(R.id.player_header)
-        playerView = findViewById(R.id.player_view)
         val accentId = getSharedPreferences("preferences", MODE_PRIVATE)
             .getString("focusColor", FocusAccent.White.id)
             .orEmpty()
         val accentArgb = FocusAccent.fromId(accentId).palette(dark = true).primary.toArgb()
-        playerView.findViewById<DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.apply {
+        timeBar?.apply {
             setPlayedColor(accentArgb)
             setScrubberColor(accentArgb)
         }
         playerView.setControllerVisibilityListener(
             PlayerView.ControllerVisibilityListener { visibility ->
                 header.visibility = visibility
+                playbackMeter.controls(visibility == View.VISIBLE)
             }
         )
     }
@@ -138,15 +144,12 @@ class PlayerActivity : Activity(), Player.Listener {
         val http = OkHttpDataSource.Factory(streamClient)
             .setDefaultRequestProperties(source.mediaHeaders(stream.toString()))
         // The embedded server already caches torrent pieces in the same process.
-        val bufferBytes = minOf(Runtime.getRuntime().maxMemory() / 4, 32L * 1024 * 1024)
-        val loadControl = DefaultLoadControl.Builder()
-            .setTargetBufferBytes(bufferBytes.toInt())
-            .build()
+        playbackBuffer = PlaybackBuffer(this)
         http.setTransferListener(playbackMeter)
         val renderers = DefaultRenderersFactory(this).setEnableDecoderFallback(true)
         val current = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(ProgressiveMediaSource.Factory(http))
-            .setLoadControl(loadControl)
+            .setLoadControl(playbackBuffer)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
@@ -170,7 +173,8 @@ class PlayerActivity : Activity(), Player.Listener {
         playerView.player = current
         playerView.requestFocus()
         current.addListener(this)
-        playbackMeter.start(playerScope)
+        playbackMeter.controls(playerView.isControllerFullyVisible)
+        playbackMeter.start(playerScope, current, playbackBuffer)
         tracks?.let { current.trackSelectionParameters = it }
         current.setMediaItem(item, startMs)
         current.playWhenReady = playWhenReady
@@ -178,6 +182,12 @@ class PlayerActivity : Activity(), Player.Listener {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (player != null && event.keyCode == KeyEvent.KEYCODE_INFO) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                playbackMeter.toggleOverlay()
+            }
+            return true
+        }
         // With hidden controls there may be no focused child to receive the remote key.
         if (player != null &&
             !playerView.isControllerFullyVisible &&
@@ -227,8 +237,20 @@ class PlayerActivity : Activity(), Player.Listener {
         super.onDestroy()
     }
 
+    override fun onPositionDiscontinuity(
+        oldPosition: Player.PositionInfo,
+        newPosition: Player.PositionInfo,
+        reason: Int,
+    ) {
+        if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+            playbackBuffer.seek()
+            playbackMeter.seek(player?.playbackState == Player.STATE_READY)
+        }
+    }
+
     override fun onPlaybackStateChanged(playbackState: Int) {
         if (playbackState == Player.STATE_READY) {
+            playbackMeter.ready()
             reachedReady = true
         } else if (playbackState == Player.STATE_ENDED) {
             saveProgress()

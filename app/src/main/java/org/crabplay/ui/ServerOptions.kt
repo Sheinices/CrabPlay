@@ -104,6 +104,12 @@ fun ServerOptions(
                 Caption(stringResource(R.string.options_memory_limit, memoryLimit))
             }
             NumberOption(R.string.options_preload, preload, editable, R.string.options_preload_error)
+            OptionalSwitch(R.string.options_adaptive_preload, options.adaptivePreload, editable) {
+                options = options.copy(adaptivePreload = it)
+            }
+            if (options.adaptivePreload == true) {
+                Caption(stringResource(R.string.options_adaptive_hint))
+            }
             NumberOption(R.string.advanced_ahead, ahead, editable, R.string.advanced_ahead_error)
             if (settings.admin && options.responsiveMode != null) {
                 OptionalSwitch(R.string.advanced_responsive, options.responsiveMode, editable) {
@@ -500,6 +506,7 @@ private fun ServerSettings.resetsStreams(previous: ServerSettings): Boolean {
     // These controls do not reset live readers in Library.update_settings.
     return this != previous.copy(
         preloadCache = preloadCache,
+        adaptivePreload = adaptivePreload,
         trackTimecode = trackTimecode,
         mergeAllM3u = mergeAllM3u,
         activeFilesOnly = activeFilesOnly,

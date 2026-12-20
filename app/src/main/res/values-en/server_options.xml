@@ -7,6 +7,8 @@
     <string name="options_cache_error">Enter a value between 0.015625 and 32,768 MiB.</string>
     <string name="options_memory_limit">All torrents share up to %1$d MiB of RAM. Use disk storage for a larger cache.</string>
     <string name="options_preload" formatted="false">Preload, % of cache</string>
+    <string name="options_adaptive_preload">Adaptive preload</string>
+    <string name="options_adaptive_hint">On fast torrents playback can start earlier. The percentage sets the upper limit. Zero disables preloading.</string>
     <string name="options_preload_error">Enter a whole number from 0 to 100.</string>
     <string name="options_track_time">Save playback position on the server</string>
 

@@ -101,6 +101,18 @@ class CrabApi(baseUrl: String, private val login: ServerLogin? = null) {
         return request("stream?link=$hash&index=$id&preload") { it.torrent() }
     }
 
+    internal suspend fun playbackCache(hash: String, id: Int): PlaybackCache {
+        require(isInfoHash(hash) && id > 0)
+        val body = json("action" to "get", "hash" to hash, "playback_file" to id)
+        return request("cache", body) { response ->
+            // Legacy servers send the entire piece table and file list.
+            if (response.source().request(512L * 1024 + 1)) {
+                throw IOException("Cache report too large")
+            }
+            gson.fromJson(response.charStream(), JsonObject::class.java).playbackCache(hash, id)
+        }
+    }
+
     suspend fun add(
         link: String,
         title: String = "",

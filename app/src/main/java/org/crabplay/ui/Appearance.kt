@@ -35,7 +35,7 @@ import org.crabplay.R
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Appearance(model: LibraryModel) {
+fun Appearance(model: LibraryModel, showHeader: Boolean = true) {
     val themes = listOf(
         "dark" to R.string.theme_dark_short,
         "light" to R.string.theme_light_short,
@@ -45,7 +45,9 @@ fun Appearance(model: LibraryModel) {
     val currentFocus = FocusAccent.fromId(model.focusColor)
     val dark = LocalDarkTheme.current
 
-    SectionHeader(R.string.appearance)
+    if (showHeader) {
+        SectionHeader(R.string.appearance)
+    }
     SurfaceGroup(padding = 4.dp) {
         Box(Modifier.padding(10.dp)) {
             SegmentedRow(

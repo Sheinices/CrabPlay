@@ -75,6 +75,7 @@ class ServerSettingsTest {
             {
                 "CacheSize":67108864,
                 "ReaderReadAHead":95,
+                "AdaptivePreload":true,
                 "ConnectionsLimit":25,
                 "TorrentDisconnectTimeout":30,
                 "EnableIPv6":true,
@@ -104,13 +105,15 @@ class ServerSettingsTest {
             assertNull(settings.peersListenPort)
             assertNull(settings.forceEncrypt)
             assertNull(settings.trackTimecode)
-            api.updateSettings(settings.copy(readAhead = 70))
+            assertEquals(true, settings.adaptivePreload)
+            api.updateSettings(settings.copy(readAhead = 70, adaptivePreload = false))
 
             assertEquals("/settings", server.takeRequest().path)
             assertEquals("/version", server.takeRequest().path)
             val request = JsonParser.parseString(server.takeRequest().body.readUtf8()).asJsonObject
             val expected = JsonParser.parseString(fields).asJsonObject
             expected.addProperty("ReaderReadAHead", 70)
+            expected.addProperty("AdaptivePreload", false)
             assertEquals(expected, request.getAsJsonObject("sets"))
         }
     }
