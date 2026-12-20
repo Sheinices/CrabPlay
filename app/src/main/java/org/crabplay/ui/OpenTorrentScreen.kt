@@ -2,11 +2,13 @@ package org.crabplay.ui
 
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,14 +16,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
@@ -42,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,6 +53,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -58,27 +61,35 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
+import coil.decode.SvgDecoder
+import coil.request.ImageRequest
+import coil.size.Scale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import org.crabplay.LibraryModel
 import org.crabplay.PlaybackRequest
 import org.crabplay.R
-import org.crabplay.updates.ModuleInstaller
 import org.crabplay.api.ApiException
 import org.crabplay.api.Torrent
 import org.crabplay.api.TorrentFile
@@ -86,6 +97,7 @@ import org.crabplay.player.PlayerActivity
 import org.crabplay.player.awaitFiles
 import org.crabplay.player.playableFiles
 import org.crabplay.player.prepareStream
+import org.crabplay.updates.ModuleInstaller
 import java.io.IOException
 
 private val BufferCanvas = Color(0xFF141619)
@@ -180,7 +192,6 @@ internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, fi
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = isTv || maxWidth >= 600.dp
-        val shortLandscape = maxHeight < 430.dp
         PlayTheme(wide = wide, theme = "dark", isTv = isTv, focusColor = model.focusColor) {
             ModuleInstaller(model)
             if (choice == "ask") {
@@ -189,11 +200,14 @@ internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, fi
                 return@PlayTheme
             }
 
-            val backdropUrl = remember(request.backdrop, torrent?.poster, model.showCovers) {
-                if (!model.showCovers) ""
-                else request.backdrop.ifBlank {
-                    torrent?.poster.orEmpty().takeIf { it.startsWith("http://") || it.startsWith("https://") }.orEmpty()
+            val artwork = request.artwork.takeIf { model.showCovers }
+            val backdropUrl = artwork?.let {
+                it.backdrop ?: torrent?.poster?.takeIf { poster ->
+                    poster.startsWith("http://") || poster.startsWith("https://")
                 }
+            }
+            val logoUrl by produceState<String?>(null, artwork) {
+                value = artwork?.loadLogo()
             }
             val displayTitle = request.title.ifBlank {
                 torrent?.displayTitle?.takeIf { it.isNotBlank() }
@@ -202,7 +216,7 @@ internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, fi
             }
 
             Box(Modifier.fillMaxSize().background(BufferCanvas)) {
-                if (backdropUrl.isNotEmpty()) {
+                if (backdropUrl != null) {
                     AsyncImage(
                         model = backdropUrl,
                         contentDescription = null,
@@ -259,13 +273,14 @@ internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, fi
                         )
                     }
 
-                    else -> {
+                    else -> BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
                         BufferProgressView(
                             title = displayTitle,
+                            logoUrl = logoUrl,
                             item = buffer,
                             connecting = model.connecting || client == null,
-                            wide = wide,
-                            shortLandscape = shortLandscape,
+                            width = maxWidth,
+                            height = maxHeight,
                             onCancel = cancel,
                         )
                     }
@@ -278,12 +293,19 @@ internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, fi
 @Composable
 private fun BufferProgressView(
     title: String,
+    logoUrl: String?,
     item: Torrent?,
     connecting: Boolean,
-    wide: Boolean,
-    shortLandscape: Boolean,
+    width: Dp,
+    height: Dp,
     onCancel: () -> Unit,
 ) {
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val wide = width >= 540.dp
+    val compact = height / fontScale < (if (wide) 460.dp else 500.dp)
+    val showTips = height / fontScale >= (if (wide) 320.dp else 410.dp)
+    val largeText = !compact && width / fontScale >= 720.dp
+
     var revealed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { revealed = true }
     val contentAlpha by animateFloatAsState(
@@ -336,27 +358,15 @@ private fun BufferProgressView(
         else -> item.connectedSeeders.toString()
     }
 
-    val tips = stringArrayResource(R.array.preload_tips)
-    var tipIndex by remember { mutableIntStateOf(0) }
-    LaunchedEffect(tips.size) {
-        if (tips.size < 2) return@LaunchedEffect
-        while (true) {
-            delay(12_000)
-            tipIndex = (tipIndex + 1) % tips.size
-        }
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .safeDrawingPadding()
             .padding(
-                horizontal = if (wide) 40.dp else 20.dp,
-                vertical = if (shortLandscape) 12.dp else 24.dp,
+                horizontal = if (largeText) 40.dp else 20.dp,
+                vertical = if (compact) 12.dp else 24.dp,
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Centerpiece: progress-revealed title + description + hairline-divided stats
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -369,25 +379,26 @@ private fun BufferProgressView(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            ProgressRevealTitle(
+            BufferArtwork(
                 title = title,
+                logoUrl = logoUrl,
                 fraction = animatedFraction,
                 wide = wide,
-                shortLandscape = shortLandscape,
+                compact = compact,
             )
 
-            Spacer(Modifier.height(if (shortLandscape) 10.dp else 20.dp))
+            Spacer(Modifier.height(if (compact) 10.dp else 20.dp))
 
             Text(
                 text = descr,
                 modifier = Modifier.widthIn(max = 520.dp),
                 color = Color.White.copy(alpha = 0.92f),
-                fontSize = if (wide) 19.sp else 15.sp,
-                lineHeight = if (wide) 27.sp else 22.sp,
+                fontSize = if (largeText) 19.sp else 15.sp,
+                lineHeight = if (largeText) 27.sp else 22.sp,
                 textAlign = TextAlign.Center,
             )
 
-            Spacer(Modifier.height(if (shortLandscape) 14.dp else 28.dp))
+            Spacer(Modifier.height(if (compact) 14.dp else 28.dp))
 
             BufferStatsStrip(
                 percent = "$percentInt%",
@@ -395,57 +406,24 @@ private fun BufferProgressView(
                 loaded = loadedText,
                 seeds = seedsText,
                 wide = wide,
+                largeText = largeText,
             )
         }
 
-        // Calm bottom footer: rotating tip + understated Back hint
         Column(
             modifier = Modifier
-                .widthIn(max = 680.dp)
+                .widthIn(max = 560.dp)
                 .fillMaxWidth()
                 .graphicsLayer { alpha = contentAlpha },
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(if (shortLandscape) 6.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
         ) {
-            if (!shortLandscape && tips.isNotEmpty()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_lightbulb),
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.preload_tip_label),
-                        color = Accent,
-                        fontSize = if (wide) 16.sp else 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-
-                Crossfade(
-                    targetState = tipIndex,
-                    animationSpec = tween(durationMillis = 400),
-                    label = "tipFade",
-                ) { index ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = if (wide) 48.dp else 60.dp),
-                        contentAlignment = Alignment.TopCenter,
-                    ) {
-                        Text(
-                            text = tips[index],
-                            color = Color.White.copy(alpha = 0.78f),
-                            fontSize = if (wide) 15.sp else 13.5.sp,
-                            lineHeight = if (wide) 22.sp else 19.5.sp,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
+            if (showTips) {
+                BufferTips(
+                    waitingForData = item == null || item.preloadedBytes == 0L,
+                    wide = wide,
+                    largeText = largeText,
+                )
             }
 
             BackHintButton(onClick = onCancel)
@@ -454,19 +432,133 @@ private fun BufferProgressView(
 }
 
 @Composable
+private fun BufferTips(waitingForData: Boolean, wide: Boolean, largeText: Boolean) {
+    val tips = if (waitingForData) waitingTips else bufferTips
+    var index by remember(tips) { mutableIntStateOf(0) }
+    LaunchedEffect(tips) {
+        while (true) {
+            delay(12_000)
+            index = (index + 1) % tips.size
+        }
+    }
+
+    Crossfade(targetState = tips[index], animationSpec = tween(250), label = "tipFade") { current ->
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_lightbulb),
+                    contentDescription = null,
+                    tint = Ink,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = stringResource(current.title),
+                    color = Accent,
+                    fontSize = if (largeText) 18.sp else 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Text(
+                text = stringResource(current.body),
+                color = Ink.copy(alpha = 0.86f),
+                fontSize = if (largeText) 16.sp else 14.sp,
+                lineHeight = if (largeText) 22.sp else 20.sp,
+                minLines = if (wide) 2 else 3,
+                style = TextStyle(lineBreak = LineBreak.Heading),
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+private data class BufferTip(@get:StringRes val title: Int, @get:StringRes val body: Int)
+
+private val progressTip = BufferTip(R.string.tip_progress_title, R.string.tip_progress)
+private val waitingTips = listOf(
+    progressTip,
+    BufferTip(R.string.tip_waiting_title, R.string.tip_waiting),
+)
+private val bufferTips = listOf(
+    progressTip,
+    BufferTip(R.string.tip_seeds_title, R.string.tip_seeds),
+    BufferTip(R.string.tip_speed_title, R.string.tip_speed),
+    BufferTip(R.string.tip_pauses_title, R.string.tip_pauses),
+)
+
+@Composable
+private fun BufferArtwork(
+    title: String,
+    logoUrl: String?,
+    fraction: Float,
+    wide: Boolean,
+    compact: Boolean,
+) {
+    val height = when {
+        compact -> 68.dp
+        wide -> 128.dp
+        else -> 96.dp
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height)
+            .clearAndSetSemantics { contentDescription = title },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (logoUrl != null) {
+            val context = LocalContext.current
+            val request = remember(context, logoUrl) {
+                ImageRequest.Builder(context)
+                    .data(logoUrl)
+                    .decoderFactory(SvgDecoder.Factory())
+                    .size(1024, 512)
+                    .scale(Scale.FIT)
+                    .build()
+            }
+            val painter = rememberAsyncImagePainter(request)
+            val size = painter.intrinsicSize
+            if (painter.state is AsyncImagePainter.State.Success && size.isSpecified && !size.isEmpty()) {
+                // Fit the clipping bounds to the image, excluding any space on either side.
+                val bounds = Modifier
+                    .widthIn(max = if (wide) 440.dp else 320.dp)
+                    .aspectRatio(size.width / size.height)
+                Image(painter, contentDescription = null, modifier = bounds, alpha = 0.4f)
+                Image(painter, contentDescription = null, modifier = bounds.reveal(fraction))
+                return@Box
+            }
+        }
+        ProgressRevealTitle(title, fraction, wide, compact)
+    }
+}
+
+private fun Modifier.reveal(fraction: Float) = drawWithContent {
+    val right = size.width * fraction.coerceIn(0f, 1f)
+    if (right > 0f) {
+        clipRect(right = right) { this@drawWithContent.drawContent() }
+    }
+}
+
+@Composable
 private fun ProgressRevealTitle(
     title: String,
     fraction: Float,
     wide: Boolean,
-    shortLandscape: Boolean,
+    compact: Boolean,
 ) {
     val fontSize = when {
-        shortLandscape -> 30.sp
+        compact -> 30.sp
         wide -> 46.sp
         else -> 32.sp
     }
     val lineHeight = when {
-        shortLandscape -> 34.sp
+        compact -> 34.sp
         wide -> 52.sp
         else -> 37.sp
     }
@@ -482,29 +574,20 @@ private fun ProgressRevealTitle(
         modifier = Modifier.widthIn(max = 640.dp),
         contentAlignment = Alignment.Center,
     ) {
-        // Base dimmed title (40% white)
         Text(
             text = title,
             style = style,
-            color = Color.White.copy(alpha = 0.38f),
+            color = Color.White.copy(alpha = 0.52f),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        // Revealed accent title clipped cleanly left-to-right by buffer progress
         Text(
             text = title,
             style = style,
             color = Accent,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.drawWithContent {
-                val clipRight = size.width * fraction.coerceIn(0f, 1f)
-                if (clipRight > 0f) {
-                    clipRect(left = 0f, top = 0f, right = clipRight, bottom = size.height) {
-                        this@drawWithContent.drawContent()
-                    }
-                }
-            },
+            modifier = Modifier.reveal(fraction),
         )
     }
 }
@@ -516,37 +599,41 @@ private fun BufferStatsStrip(
     loaded: String,
     seeds: String,
     wide: Boolean,
+    largeText: Boolean,
 ) {
     val dividerColor = Color.White.copy(alpha = 0.20f)
     if (wide) {
         Row(
-            modifier = Modifier.height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             StatColumn(
                 label = stringResource(R.string.preparing_stream),
                 value = percent,
                 valueColor = Accent,
-                wide = true,
+                largeText = largeText,
+                modifier = Modifier.weight(1.1f),
             )
             StatVerticalDivider(dividerColor)
             StatColumn(
                 label = stringResource(R.string.preload_speed),
                 value = speed,
-                wide = true,
+                largeText = largeText,
+                modifier = Modifier.weight(1.35f),
             )
             StatVerticalDivider(dividerColor)
             StatColumn(
                 label = stringResource(R.string.preload_loaded),
                 value = loaded,
-                wide = true,
+                largeText = largeText,
+                modifier = Modifier.weight(1.65f),
             )
             StatVerticalDivider(dividerColor)
             StatColumn(
                 label = stringResource(R.string.preload_seeds),
                 value = seeds,
-                wide = true,
+                largeText = largeText,
+                modifier = Modifier.weight(0.9f),
             )
         }
     } else {
@@ -555,39 +642,35 @@ private fun BufferStatsStrip(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 StatColumn(
                     label = stringResource(R.string.preparing_stream),
                     value = percent,
                     valueColor = Accent,
-                    wide = false,
                     modifier = Modifier.weight(1f),
                 )
                 StatVerticalDivider(dividerColor)
                 StatColumn(
                     label = stringResource(R.string.preload_speed),
                     value = speed,
-                    wide = false,
                     modifier = Modifier.weight(1f),
                 )
             }
             Row(
-                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 StatColumn(
                     label = stringResource(R.string.preload_loaded),
                     value = loaded,
-                    wide = false,
                     modifier = Modifier.weight(1f),
                 )
                 StatVerticalDivider(dividerColor)
                 StatColumn(
                     label = stringResource(R.string.preload_seeds),
                     value = seeds,
-                    wide = false,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -599,27 +682,32 @@ private fun BufferStatsStrip(
 private fun StatColumn(
     label: String,
     value: String,
-    wide: Boolean,
     modifier: Modifier = Modifier,
+    largeText: Boolean = false,
     valueColor: Color = Color.White,
 ) {
     Column(
-        modifier = modifier.padding(horizontal = if (wide) 22.dp else 10.dp, vertical = 2.dp),
+        modifier = modifier.padding(horizontal = 6.dp, vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
             text = label,
             color = Color.White.copy(alpha = 0.70f),
-            fontSize = if (wide) 14.sp else 13.sp,
+            fontSize = if (largeText) 14.sp else 13.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = value,
             color = valueColor,
+            autoSize = TextAutoSize.StepBased(
+                minFontSize = 14.sp,
+                maxFontSize = if (largeText) 22.sp else 18.sp,
+                stepSize = 1.sp,
+            ),
             style = TextStyle(
-                fontSize = if (wide) 22.sp else 18.sp,
+                lineHeight = if (largeText) 28.sp else 23.sp,
                 fontWeight = FontWeight.Bold,
                 fontFeatureSettings = "tnum",
             ),
@@ -634,8 +722,7 @@ private fun StatVerticalDivider(color: Color) {
     Box(
         Modifier
             .width(1.dp)
-            .fillMaxHeight()
-            .padding(vertical = 4.dp)
+            .height(42.dp)
             .background(color),
     )
 }
@@ -670,7 +757,7 @@ private fun BackHintButton(onClick: () -> Unit) {
             )
         }
         Text(
-            text = stringResource(R.string.preload_hint_back),
+            text = stringResource(if (LocalIsTv.current) R.string.preload_hint_back else R.string.cancel),
             color = fg,
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium,

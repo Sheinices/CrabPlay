@@ -3,22 +3,26 @@
     <string name="play_once">Just once</string>
     <string name="play_always">Always</string>
     <string name="no_media_files">No video or audio files in this torrent</string>
-    <string name="play_timeout">The request timed out. Check peer availability.</string>
+    <string name="play_timeout">The server timed out waiting for data. Try again or choose another torrent.</string>
     <string name="prepare_failed">Could not prepare the stream</string>
     <string name="preparing_stream">Buffering</string>
     <string name="preparing_bytes">%1$s / %2$s</string>
     <string name="select_episode">Select a file to play</string>
-    <string name="preload_descr">The server is filling the buffer so playback does not stutter</string>
+    <string name="preload_descr">The player will open automatically</string>
     <string name="preload_speed">Speed</string>
     <string name="preload_speed_mbps">%1$.1f Mbps</string>
     <string name="preload_loaded">Downloaded</string>
     <string name="preload_seeds">Seeds</string>
-    <string name="preload_tip_label">Tip</string>
     <string name="preload_hint_back">Press Back to cancel</string>
-    <string-array name="preload_tips">
-        <item>A tracker may list many seeders, while the server receives data from just a few. For smooth playback, the buffer needs to fill at least as fast as the player uses it.</item>
-        <item>The percentage shows how much of the starting buffer is ready. The rest of the file downloads while you watch.</item>
-        <item>Download speed is measured in megabits per second. At 8 Mbps, roughly 1 MB of data enters the buffer each second.</item>
-        <item>If playback keeps pausing, try a torrent with a lower bitrate. Each second of video needs less data.</item>
-    </string-array>
+
+    <string name="tip_progress_title">What does the percentage mean?</string>
+    <string name="tip_progress">At 100%, the player has enough data to start. The rest of the file downloads while you watch.</string>
+    <string name="tip_waiting_title">Still waiting for the download?</string>
+    <string name="tip_waiting">Check your internet connection. If it works, press Back and choose a torrent with more peers.</string>
+    <string name="tip_seeds_title">What are seeds?</string>
+    <string name="tip_seeds">Seeds are people sharing the complete file. This count shows how many are connected to the server.</string>
+    <string name="tip_speed_title">How fast is the download?</string>
+    <string name="tip_speed">At 8 Mbps, you download about 1 MB per second. Downloading 30 MB takes about 30 seconds.</string>
+    <string name="tip_pauses_title">Does playback keep pausing?</string>
+    <string name="tip_pauses">Try a lower resolution. It usually needs less data per second.</string>
 </resources>

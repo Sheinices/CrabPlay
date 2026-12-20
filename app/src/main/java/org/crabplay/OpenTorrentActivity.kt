@@ -11,7 +11,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.crabplay.api.CrabApi
@@ -50,7 +49,9 @@ class OpenTorrentActivity : ComponentActivity() {
     }
 
     private fun receive(intent: Intent) {
-        request = runCatching { PlaybackRequest(intent) }.getOrNull()
+        request = runCatching {
+            PlaybackRequest(intent, resources.configuration.locales[0].language)
+        }.getOrNull()
         if (request == null) {
             android.widget.Toast.makeText(this, R.string.invalid_input, android.widget.Toast.LENGTH_SHORT).show()
             finish()
@@ -58,7 +59,7 @@ class OpenTorrentActivity : ComponentActivity() {
     }
 }
 
-internal class PlaybackRequest(intent: Intent) {
+internal class PlaybackRequest(intent: Intent, language: String) {
     private val uri = intent.data
     private val hash = intent.getStringExtra("hash")?.takeIf(::isInfoHash)
     val poster = intent.getStringExtra("poster").orEmpty().take(4096)
@@ -67,30 +68,6 @@ internal class PlaybackRequest(intent: Intent) {
     val title = (intent.getStringExtra("title") ?: intent.getStringExtra("displayName")).orEmpty().take(512)
     val choose = intent.getStringExtra("action") == "choose"
     val index = intent.getIntExtra("fileIndex", intent.getIntExtra("fileindex", -1)).takeIf { it > 0 }
-    val backdrop: String = extractBackdrop(data, poster)
-
-    private fun extractBackdrop(rawData: String, fallbackPoster: String): String {
-        val fromData = runCatching {
-            if (rawData.isBlank()) return@runCatching ""
-            val root = JsonParser.parseString(rawData).asJsonObject
-            val movie = root.getAsJsonObject("movie") ?: return@runCatching ""
-            val backdropPath = movie.get("backdrop_path")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
-            val bgImage = movie.get("background_image")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
-            val posterPath = movie.get("poster_path")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
-            val img = movie.get("img")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
-            when {
-                bgImage.startsWith("http://") || bgImage.startsWith("https://") -> bgImage
-                backdropPath.startsWith("http://") || backdropPath.startsWith("https://") -> backdropPath
-                backdropPath.startsWith("/") -> "https://image.tmdb.org/t/p/w1280$backdropPath"
-                img.startsWith("http://") || img.startsWith("https://") -> img
-                posterPath.startsWith("/") -> "https://image.tmdb.org/t/p/w780$posterPath"
-                else -> ""
-            }
-        }.getOrDefault("")
-        return fromData.ifBlank {
-            fallbackPoster.takeIf { it.startsWith("http://") || it.startsWith("https://") }.orEmpty()
-        }
-    }
 
     init {
         require(intent.action == Intent.ACTION_VIEW)
@@ -102,6 +79,14 @@ internal class PlaybackRequest(intent: Intent) {
         require(data.toByteArray().size <= 128 * 1024)
         require(uri?.authority !in setOf("org.crabplay.updates", "org.crabplay.playback"))
     }
+
+    val artwork = playbackArtwork(
+        data = data,
+        language = language,
+        category = category,
+        poster = poster,
+        logo = intent.getStringExtra("logo"),
+    )
 
     suspend fun open(client: CrabApi, resolver: ContentResolver, library: List<Torrent>): Torrent {
         val link = uri ?: return client.get(requireNotNull(hash))
