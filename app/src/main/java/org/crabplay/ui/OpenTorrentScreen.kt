@@ -1,6 +1,8 @@
 package org.crabplay.ui
 
+import android.content.Context
 import android.content.res.Configuration
+import android.graphics.drawable.BitmapDrawable
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.Crossfade
@@ -43,7 +45,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,9 +54,10 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -79,10 +81,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import coil.compose.AsyncImage
-import coil.compose.AsyncImagePainter
-import coil.compose.rememberAsyncImagePainter
 import coil.decode.SvgDecoder
+import coil.imageLoader
 import coil.request.ImageRequest
+import coil.request.SuccessResult
 import coil.size.Scale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -124,6 +126,20 @@ internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, fi
     }
     BackHandler { cancel() }
 
+    val artwork = request.artwork.takeIf { model.showCovers }
+    var backdrop by remember(artwork) { mutableStateOf<ImageBitmap?>(null) }
+    var logo by remember(artwork) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(artwork, retry) {
+        artwork?.load(
+            showBackdrop = { url ->
+                context.loadArtwork(url, 1280, 720) { backdrop = it }
+            },
+            showLogo = { url ->
+                context.loadArtwork(url, 1024, 512) { logo = it }
+            },
+        )
+    }
+
     LaunchedEffect(client, choice, selected, retry, cancelled) {
         if (client == null || choice == "ask" || cancelled) return@LaunchedEffect
         error = 0
@@ -144,7 +160,9 @@ internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, fi
             }
             files = emptyList()
             buffer = item
-            client.prepareStream(item.hash, file.id) { buffer = it }
+            client.prepareStream(item.hash, file.id, external = choice != "internal") {
+                buffer = it
+            }
             val url = client.streamUrl(item.hash, file)
             val title = if (candidates.size == 1) request.title.ifBlank { file.name } else file.name
             val settings = if (choice == "internal") model.playbackSettings(client) else null
@@ -200,15 +218,10 @@ internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, fi
                 return@PlayTheme
             }
 
-            val artwork = request.artwork.takeIf { model.showCovers }
-            val backdropUrl = artwork?.let {
-                it.backdrop ?: torrent?.poster?.takeIf { poster ->
-                    poster.startsWith("http://") || poster.startsWith("https://")
-                }
-            }
-            val logoUrl by produceState<String?>(null, artwork) {
-                value = artwork?.loadLogo()
-            }
+            val background = backdrop
+            val previewPoster = torrent?.poster?.takeIf {
+                it.startsWith("http://") || it.startsWith("https://")
+            } ?: artwork?.previewPoster
             val displayTitle = request.title.ifBlank {
                 torrent?.displayTitle?.takeIf { it.isNotBlank() }
                     ?: selected?.name
@@ -216,9 +229,16 @@ internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, fi
             }
 
             Box(Modifier.fillMaxSize().background(BufferCanvas)) {
-                if (backdropUrl != null) {
+                if (background != null) {
+                    Image(
+                        bitmap = background,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else if (artwork != null && previewPoster != null) {
                     AsyncImage(
-                        model = backdropUrl,
+                        model = previewPoster,
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
@@ -276,7 +296,7 @@ internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, fi
                     else -> BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
                         BufferProgressView(
                             title = displayTitle,
-                            logoUrl = logoUrl,
+                            logo = logo,
                             item = buffer,
                             connecting = model.connecting || client == null,
                             width = maxWidth,
@@ -290,10 +310,28 @@ internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, fi
     }
 }
 
+private suspend fun Context.loadArtwork(
+    url: String,
+    width: Int,
+    height: Int,
+    show: (ImageBitmap) -> Unit,
+): Boolean {
+    val request = ImageRequest.Builder(this)
+        .data(url)
+        .decoderFactory(SvgDecoder.Factory())
+        .size(width, height)
+        .scale(Scale.FIT)
+        .build()
+    val result = imageLoader.execute(request) as? SuccessResult ?: return false
+    val bitmap = (result.drawable as? BitmapDrawable)?.bitmap ?: return false
+    show(bitmap.asImageBitmap())
+    return true
+}
+
 @Composable
 private fun BufferProgressView(
     title: String,
-    logoUrl: String?,
+    logo: ImageBitmap?,
     item: Torrent?,
     connecting: Boolean,
     width: Dp,
@@ -381,7 +419,7 @@ private fun BufferProgressView(
         ) {
             BufferArtwork(
                 title = title,
-                logoUrl = logoUrl,
+                logo = logo,
                 fraction = animatedFraction,
                 wide = wide,
                 compact = compact,
@@ -495,7 +533,7 @@ private val bufferTips = listOf(
 @Composable
 private fun BufferArtwork(
     title: String,
-    logoUrl: String?,
+    logo: ImageBitmap?,
     fraction: Float,
     wide: Boolean,
     compact: Boolean,
@@ -512,27 +550,14 @@ private fun BufferArtwork(
             .clearAndSetSemantics { contentDescription = title },
         contentAlignment = Alignment.Center,
     ) {
-        if (logoUrl != null) {
-            val context = LocalContext.current
-            val request = remember(context, logoUrl) {
-                ImageRequest.Builder(context)
-                    .data(logoUrl)
-                    .decoderFactory(SvgDecoder.Factory())
-                    .size(1024, 512)
-                    .scale(Scale.FIT)
-                    .build()
-            }
-            val painter = rememberAsyncImagePainter(request)
-            val size = painter.intrinsicSize
-            if (painter.state is AsyncImagePainter.State.Success && size.isSpecified && !size.isEmpty()) {
-                // Fit the clipping bounds to the image, excluding any space on either side.
-                val bounds = Modifier
-                    .widthIn(max = if (wide) 440.dp else 320.dp)
-                    .aspectRatio(size.width / size.height)
-                Image(painter, contentDescription = null, modifier = bounds, alpha = 0.4f)
-                Image(painter, contentDescription = null, modifier = bounds.reveal(fraction))
-                return@Box
-            }
+        if (logo != null) {
+            // Fit the clipping bounds to the image, excluding any space on either side.
+            val bounds = Modifier
+                .widthIn(max = if (wide) 440.dp else 320.dp)
+                .aspectRatio(logo.width.toFloat() / logo.height)
+            Image(logo, contentDescription = null, modifier = bounds, alpha = 0.4f)
+            Image(logo, contentDescription = null, modifier = bounds.reveal(fraction))
+            return@Box
         }
         ProgressRevealTitle(title, fraction, wide, compact)
     }

@@ -96,9 +96,11 @@ class CrabApi(baseUrl: String, private val login: ServerLogin? = null) {
         it.torrent()
     }
 
-    suspend fun preload(hash: String, id: Int): Torrent {
+    suspend fun preload(hash: String, id: Int, external: Boolean = false): Torrent {
         require(isInfoHash(hash) && id > 0)
-        return request("stream?link=$hash&index=$id&preload") { it.torrent() }
+        // Older CrabServer versions treat either value as a plain preload flag.
+        val mode = if (external) "preload=external" else "preload"
+        return request("stream?link=$hash&index=$id&$mode") { it.torrent() }
     }
 
     internal suspend fun playbackCache(hash: String, id: Int): PlaybackCache {

@@ -58,9 +58,10 @@ internal suspend fun CrabApi.awaitFiles(initial: Torrent): Torrent = withTimeout
 internal suspend fun CrabApi.prepareStream(
     hash: String,
     id: Int,
+    external: Boolean = false,
     progress: (Torrent) -> Unit,
 ) = withTimeout(180_000) {
-    var state = preload(hash, id)
+    var state = preload(hash, id, external)
     while (true) {
         if (state.hash != hash || state.error != null || state.stat !in 2..3) {
             throw IOException("Cannot prepare the selected file")

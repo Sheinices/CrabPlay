@@ -64,6 +64,22 @@ class PreparationTest {
     }
 
     @Test
+    fun externalPlayerRequestsShortPreloadAndWaitsForServerConfirmation() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(status(2, 0, 8))
+            server.enqueue(status(3, 8, 8))
+            val api = CrabApi(server.url("/proxy").toString())
+            val readings = mutableListOf<Long>()
+            api.prepareStream(hash, 5, external = true) { readings.add(it.preloadedBytes) }
+
+            assertEquals(listOf(0L, 8L), readings)
+            assertEquals("/proxy/stream?link=$hash&index=5&preload=external", server.takeRequest().path)
+            assertEquals("/proxy/torrents", server.takeRequest().path)
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test
     fun disabledPreloadIsReadyButClosedTorrentCannotPlay() {
         MockWebServer().use { server ->
             val api = CrabApi(server.url("/").toString())
