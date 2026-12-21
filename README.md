@@ -23,6 +23,12 @@
   <a href="https://github.com/Sheinices/CrabServer">CrabServer</a>
 </p>
 
+<p align="center">
+  <a href="https://deepwiki.com/Sheinices/CrabPlay">
+    <img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki">
+  </a>
+</p>
+
 [Установка](#установка) · [Первый просмотр](#первый-просмотр) · [PRISMA и PMA](#prisma-и-pma) · [Обновления](#обновления) · [Решение проблем](#решение-проблем) · [Сборка](#сборка)
 
 ## Установка
