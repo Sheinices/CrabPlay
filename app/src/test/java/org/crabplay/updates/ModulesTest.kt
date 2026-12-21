@@ -19,9 +19,10 @@ class ModulesTest {
     }
 
     @Test
-    fun recognizesAllThreeSupportedArchitectures() {
+    fun recognizesSupportedArchitectures() {
         assertEquals("arm64-v8a", elfAbi(header(2, 183)))
         assertEquals("armeabi-v7a", elfAbi(header(1, 40)))
+        assertEquals("x86", elfAbi(header(1, 3)))
         assertEquals("x86_64", elfAbi(header(2, 62)))
     }
 
@@ -30,7 +31,7 @@ class ModulesTest {
         assertNull(elfAbi(header(1, 183)))
         assertNull(elfAbi(header(2, 40)))
         assertNull(elfAbi(header(1, 62)))
-        assertNull(elfAbi(header(1, 3)))
+        assertNull(elfAbi(header(2, 3)))
         assertNull(elfAbi(header(2, 0x1b7)))
     }
 

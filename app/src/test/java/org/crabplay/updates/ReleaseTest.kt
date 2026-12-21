@@ -42,6 +42,27 @@ class ReleaseTest {
     }
 
     @Test
+    fun x86ModulesAreSelectedOnlyFor32BitProcesses() {
+        for (kind in listOf(ModuleKind.SERVER, ModuleKind.PROBE)) {
+            val json = """
+                {
+                  "packageId": "${kind.packageId}",
+                  "api": 1,
+                  "versionCode": 2,
+                  "versionName": "1.1.0",
+                  "apks": {
+                    "x86": {"url":"https://example.org/x86.apk","sha256":"$digest"}
+                  }
+                }
+            """.trimIndent()
+            val release = parseRelease(json, kind.packageId, listOf("x86", "armeabi-v7a"), kind)
+            assertEquals("x86", release?.abi)
+            assertNull(parseRelease(json, kind.packageId, listOf("x86_64"), kind))
+            assertNull(parseRelease(json, kind.packageId, listOf("armeabi-v7a"), kind))
+        }
+    }
+
+    @Test
     fun moduleRequiresMatchingPackageApiAndProcessAbi() {
         val kind = ModuleKind.SERVER
         val json = manifest.replace("\"org.crabplay\"", "\"org.crabplay.serverkit\", \"api\": 1")

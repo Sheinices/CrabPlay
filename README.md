@@ -246,7 +246,11 @@ CrabPlay проверяет SHA-256, подпись, пакет, версию и
 | --- | --- |
 | `arm64-v8a` | Телефон, планшет или приставка с 64-битным Android на ARM |
 | `armeabi-v7a` | 32-битный Android на ARM, в том числе SberBox SBDV-00006 |
+| `x86` | 32-битный Android на x86 |
 | `x86_64` | 64-битный Android на x86, например в эмуляторе |
+
+Для 32-битного x86 нужны и клиент, и модули с поддержкой этой архитектуры.
+В CrabPlay 1.1.13 и CrabServer 0.3.6 такой поддержки ещё нет.
 
 Выбирайте архитектуру установленного Android. Файлы `.aar` и
 `CrabServer-android.zip` предназначены для разработчиков.
@@ -336,6 +340,8 @@ python3 -B -m unittest discover -s tests
 <summary>Обновление ядра CrabServerKit и пересборка ffprobe</summary>
 
 Модуль `:serverkit` извлекает нативные библиотеки из `app/libs/CrabServerKit.aar`.
+Для сборки APK под x86 нужен AAR с `jni/x86/libcrabserver_kit.so`.
+Со старым AAR Gradle пропускает этот вариант. Подпись полного релиза требует все четыре архитектуры.
 Клиент использует отдельный JAR для проверки TLS-сертификатов.
 Соберите [Android-библиотеку в соседнем проекте CrabServer](https://github.com/Sheinices/CrabServer/blob/main/docs/android.md).
 Gradle читает `versionName` и `versionCode` из `META-INF/crabserver.properties`
@@ -385,8 +391,8 @@ unzip -o ../CrabServer/dist/CrabServer-android.zip 'LICENSE*' NOTICE THIRD_PARTY
 <summary>Ручная публикация и дополнительный источник обновлений</summary>
 
 Подпишите сборки тем же ключом, что и предыдущий выпуск. Поместите универсальный
-APK в `dist/CrabPlay`, а три APK сервера и три APK ffprobe в `dist/CrabServer`.
-Для выпуска одного модуля используйте чистый каталог с тремя APK этого модуля.
+APK в `dist/CrabPlay`, а четыре APK сервера и четыре APK ffprobe в `dist/CrabServer`.
+Для выпуска одного модуля используйте чистый каталог с четырьмя APK этого модуля.
 
 Из корня проекта создайте отдельный `updates.json` для каждого каталога.
 [Скрипту](scripts/update_manifest.py) нужны Python 3.8+ и `ANDROID_HOME`.

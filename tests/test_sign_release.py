@@ -93,7 +93,7 @@ class SignReleaseTest(unittest.TestCase):
     def test_client_cli_signs_aligned_universal_and_hashes_signed_version(self):
         apk = self.apk("app-release-unsigned.apk")
         with ZipFile(apk, "a") as archive:
-            for abi in update_manifest.ABIS | {"x86"}:
+            for abi in update_manifest.ABIS:
                 archive.writestr(f"lib/{abi}/libandroidx.graphics.path.so", b"helper")
         args = [
             "sign_release.py",
@@ -131,6 +131,7 @@ class SignReleaseTest(unittest.TestCase):
         self.sign("modules", "0.2.1")
         manifest = json.loads((self.output / "updates.json").read_text())
         self.assertEqual(set(manifest), {"server", "ffprobe"})
+        self.assertEqual(len(self.sign_calls), 8)
         expected = set()
         for kind, prefix in [("server", "CrabServer-0.2.1"), ("ffprobe", "ffprobe-9.1")]:
             self.assertEqual(set(manifest[kind]["apks"]), update_manifest.ABIS)

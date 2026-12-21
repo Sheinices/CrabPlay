@@ -27,7 +27,8 @@ internal data class InstalledModule(
 
 internal fun processAbis(): List<String> {
     val abis = if (Process.is64Bit()) Build.SUPPORTED_64_BIT_ABIS else Build.SUPPORTED_32_BIT_ABIS
-    return abis.filter { it in setOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+    val supported = setOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+    return abis.filter { it in supported }
 }
 
 @Suppress("DEPRECATION")
@@ -77,6 +78,7 @@ internal fun elfAbi(header: ByteArray): String? {
     return when {
         machine == 183 && header[4].toInt() == 2 -> "arm64-v8a"
         machine == 40 && header[4].toInt() == 1 -> "armeabi-v7a"
+        machine == 3 && header[4].toInt() == 1 -> "x86"
         machine == 62 && header[4].toInt() == 2 -> "x86_64"
         else -> null
     }

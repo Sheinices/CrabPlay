@@ -13,7 +13,7 @@ from zipfile import BadZipFile, ZipFile
 
 
 DIST = Path(__file__).resolve().parents[1] / "dist"
-ABIS = {"arm64-v8a", "armeabi-v7a", "x86_64"}
+ABIS = {"arm64-v8a", "armeabi-v7a", "x86", "x86_64"}
 PACKAGE_ID = "org.crabplay"
 SERVER_ID = "org.crabplay.serverkit"
 PROBE_ID = "org.crabplay.ffprobe"

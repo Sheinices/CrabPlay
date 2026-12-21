@@ -19,6 +19,7 @@ SHA256 = "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433"
 TARGETS = {
     "arm64-v8a": ("aarch64", "aarch64-linux-android", "AArch64"),
     "armeabi-v7a": ("arm", "armv7a-linux-androideabi", "ARM"),
+    "x86": ("x86", "i686-linux-android", "Intel 80386"),
     "x86_64": ("x86_64", "x86_64-linux-android", "Advanced Micro Devices X86-64"),
 }
 
@@ -106,7 +107,7 @@ def verify(abi, path, tools):
         [tools / "llvm-readelf", "-hlWd", path], text=True, env={**os.environ, "LC_ALL": "C"}
     )
     machine = TARGETS[abi][2]
-    linker = "linker" if abi == "armeabi-v7a" else "linker64"
+    linker = "linker" if abi in ("armeabi-v7a", "x86") else "linker64"
     if not re.search(rf"Machine:\s+{re.escape(machine)}$", headers, re.MULTILINE):
         raise RuntimeError(f"Expected {machine} in {path}")
     if f"/system/bin/{linker}]" not in headers or not re.search(r"\(FLAGS_1\).*PIE", headers):

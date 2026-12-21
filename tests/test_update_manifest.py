@@ -166,6 +166,7 @@ class UpdateManifestTest(unittest.TestCase):
         app = self.client()
         arm = self.module("server-arm64.apk", code=2)
         tv = self.module("server-armv7.apk", abi="armeabi-v7a", code=2)
+        x86 = self.module("server-x86.apk", abi="x86", code=2)
         probe = self.module("ffprobe.apk", kind="ffprobe", abi="x86_64")
 
         release = self.generate("--github")
@@ -188,6 +189,7 @@ class UpdateManifestTest(unittest.TestCase):
             (release, "universal", app),
             (release["server"], "arm64-v8a", arm),
             (release["server"], "armeabi-v7a", tv),
+            (release["server"], "x86", x86),
             (release["ffprobe"], "x86_64", probe),
         ]:
             package_file = entry["apks"][abi]
@@ -227,7 +229,7 @@ class UpdateManifestTest(unittest.TestCase):
             update_manifest.manifest(self.directory, None, self.directory)
 
     def test_invalid_module_libraries_are_rejected(self):
-        for abi in ("universal", "x86"):
+        for abi in ("universal", "mips"):
             with self.subTest(abi=abi), self.assertRaises(ValueError):
                 self.module("bad.apk", abi=abi)
                 update_manifest.manifest(self.directory, None, self.directory)

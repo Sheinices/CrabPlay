@@ -4,8 +4,13 @@ plugins {
 
 def serverArchive = rootProject.file('app/libs/CrabServerKit.aar')
 def kitVersion = new Properties()
+def serverAbis = ['armeabi-v7a', 'arm64-v8a', 'x86_64']
 if (serverArchive.isFile()) {
     new java.util.zip.ZipFile(serverArchive).withCloseable { archive ->
+        // Older local AARs have no x86 library. Never produce an empty split.
+        if (archive.getEntry('jni/x86/libcrabserver_kit.so') != null) {
+            serverAbis.add('x86')
+        }
         def metadata = archive.getEntry('META-INF/crabserver.properties')
         if (metadata != null) {
             archive.getInputStream(metadata).withCloseable { input ->
@@ -71,7 +76,7 @@ android {
         abi {
             enable true
             reset()
-            include 'armeabi-v7a', 'arm64-v8a', 'x86_64'
+            include(*serverAbis)
             universalApk false
         }
     }
