@@ -25,7 +25,7 @@
 
 <p align="center">
   <a href="https://deepwiki.com/Sheinices/CrabPlay">
-    <img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki">
+    <img src="https://devin.ai/assets/askdeepwiki.png" alt="Ask DeepWiki" height="20">
   </a>
 </p>
 
