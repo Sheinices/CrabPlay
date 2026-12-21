@@ -219,9 +219,9 @@ internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, fi
             }
 
             val background = backdrop
-            val previewPoster = torrent?.poster?.takeIf {
-                it.startsWith("http://") || it.startsWith("https://")
-            } ?: artwork?.previewPoster
+            val previewPoster = remember(artwork, torrent?.poster) {
+                artwork?.previewPoster(torrent?.poster)
+            }
             val displayTitle = request.title.ifBlank {
                 torrent?.displayTitle?.takeIf { it.isNotBlank() }
                     ?: selected?.name
@@ -236,7 +236,7 @@ internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, fi
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
                     )
-                } else if (artwork != null && previewPoster != null) {
+                } else if (previewPoster != null) {
                     AsyncImage(
                         model = previewPoster,
                         contentDescription = null,

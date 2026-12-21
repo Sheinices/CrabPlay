@@ -83,7 +83,6 @@ internal class PlaybackRequest(intent: Intent, language: String) {
     val artwork = playbackArtwork(
         data = data,
         language = language,
-        category = category,
         poster = poster,
         logo = intent.getStringExtra("logo"),
     )

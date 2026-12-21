@@ -8,21 +8,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
-import java.io.IOException
 
 class PlaybackArtworkTest {
-    private val images = "https://luno.ws/t/p"
-    private val tmdb = "https://image.tmdb.org/t/p"
-    private val poster = "https://example.org/poster.jpg"
-    private val idOnly = """{"prisma":true,"movie":{"id":12}}"""
-    private val noLookup = ArtworkCatalog { _, _ -> error("Unexpected lookup") }
+    private val proxy = "https://images.example.org:8443/tmdb/img/t/p"
+    private val poster = "$proxy/w300/poster.jpg"
 
     private data class Loaded(val backdrop: String?, val logo: String?)
 
-    private suspend fun PlaybackArtwork.resolve(
-        catalog: ArtworkCatalog = noLookup,
-        available: (String) -> Boolean = { true },
-    ): Loaded {
+    private suspend fun PlaybackArtwork.resolve(available: (String) -> Boolean = { true }): Loaded {
         var backdrop: String? = null
         var logo: String? = null
         load(
@@ -34,233 +27,230 @@ class PlaybackArtworkTest {
                 logo = url.takeIf(available)
                 logo != null
             },
-            catalog = catalog,
         )
         return Loaded(backdrop, logo)
     }
 
     @Test
-    fun usesProvidedArtworkWithoutLookingUpTheCard() = runBlocking {
+    fun prismaPrefersResolvedLinksOverPathsAndThePosterMirror() = runBlocking {
+        val background = "https://current.example.org/t/p/w1280/scene.jpg"
+        val logo = "https://current.example.org/t/p/original/title.svg"
+        val data = """
+            {
+                "prisma": true,
+                "movie": {
+                    "img": "$poster",
+                    "background_image": "$background",
+                    "backdrop_path": "/scene.jpg",
+                    "logo": "$logo",
+                    "logo_path": "/title.svg"
+                }
+            }
+        """
+        assertEquals(Loaded(background, logo), playbackArtwork(data, "ru").resolve())
+
+        val override = "https://example.org/logo.svg"
+        assertEquals(override, playbackArtwork(data, "ru", logo = override).resolve().logo)
+    }
+
+    @Test
+    fun lampaKeepsProxyPrefixAndPortWithoutCopyingPosterParameters() = runBlocking {
+        val data = """
+            {
+                "lampa": true,
+                "movie": {
+                    "img": "$poster?email=account%40example.org#poster",
+                    "backdrop_path": "/scene.jpg",
+                    "logo_path": "/title.svg"
+                }
+            }
+        """
+        val result = playbackArtwork(data, "ru").resolve()
+        assertEquals("$proxy/w1280/scene.jpg", result.backdrop)
+        assertEquals("$proxy/original/title.svg", result.logo)
+    }
+
+    @Test
+    fun lampaPosterCanHaveTwoSlashesAfterTheSize() = runBlocking {
+        val data = """
+            {
+                "lampa": true,
+                "movie": {
+                    "img": "https://images.example.org/t/p/w500//poster.jpg",
+                    "backdrop_path": "/scene.jpg"
+                }
+            }
+        """
+        val result = playbackArtwork(data, "ru").resolve()
+        assertEquals(Loaded("https://images.example.org/t/p/w1280/scene.jpg", null), result)
+    }
+
+    @Test
+    fun intentPosterSuppliesTheBaseWhenMovieImageIsMissingOrNonstandard() = runBlocking {
+        val data = """
+            {
+                "prisma": true,
+                "movie": {
+                    "img": "https://example.org/thumbnail.jpg",
+                    "backdrop_path": "/scene.jpg",
+                    "logo_path": "/title.png"
+                }
+            }
+        """
+        val base = "http://local.example.org:9000/t/p"
+        val result = playbackArtwork(data, "ru", poster = "$base/original/photo.webp").resolve()
+        assertEquals("$base/w1280/scene.jpg", result.backdrop)
+        assertEquals("$base/w500/title.png", result.logo)
+    }
+
+    @Test
+    fun idsAndRelativePathsAreInsufficientWithoutAnImageBase() = runBlocking {
         val data = """
             {
                 "prisma": true,
                 "movie": {
                     "id": 12,
                     "backdrop_path": "/scene.jpg",
-                    "poster_path": "/poster.jpg",
-                    "logo_path": "/title.png"
+                    "logo_path": "/title.png",
+                    "poster_path": "/cover.jpg"
                 }
             }
         """
-        val result = playbackArtwork(data, "ru", poster = poster).resolve()
-        assertEquals("$images/w1280/scene.jpg", result.backdrop)
-        assertEquals("$images/w500/title.png", result.logo)
-
-        val url = "https://example.org/logo.svg"
-        assertEquals(url, playbackArtwork(data, "ru", logo = url).resolve().logo)
+        assertEquals(Loaded(null, null), playbackArtwork(data, "ru").resolve())
+        val plain = "https://example.org/cover.jpg"
+        assertEquals(Loaded(plain, null), playbackArtwork(data, "ru", poster = plain).resolve())
+        val idOnly = """{"prisma":true,"movie":{"id":12}}"""
+        assertEquals(Loaded(poster, null), playbackArtwork(idOnly, "ru", poster = poster).resolve())
     }
 
     @Test
-    fun prismaSeriesUsesOneLookupForTheLocalizedLogoAndTextFreeBackdrop() = runBlocking {
-        val data = """{"prisma":true,"movie":{"id":42,"name":"Series","source":"luno","img":"$poster"}}"""
-        var requests = 0
-        val catalog = ArtworkCatalog { url, _ ->
-            requests++
-            assertEquals(
-                "https://luno.ws/api/luno/3/tv/42/images?include_image_language=ru,en,null&language=ru",
-                url,
-            )
-            """
-                {
-                    "logos": [
-                        {"file_path":"/english.png","iso_639_1":"en"},
-                        {"file_path":"//bad.example.org/image.png","iso_639_1":"ru"},
-                        {"file_path":"/localized.svg","iso_639_1":"ru"}
-                    ],
-                    "backdrops": [
-                        {"file_path":"/title.jpg","iso_639_1":"ru"},
-                        {"file_path":"/scene.jpg","iso_639_1":null}
-                    ]
-                }
-            """
-        }
-        val card = playbackArtwork(data, "ru")
-        assertEquals(poster, card.previewPoster)
-        val result = card.resolve(catalog)
-        assertEquals("$images/w1280/scene.jpg", result.backdrop)
-        assertEquals("$images/original/localized.svg", result.logo)
-        assertEquals(1, requests)
-    }
-
-    @Test
-    fun explicitTmdbIdAndMediaTypeOverrideSourceSpecificFields() = runBlocking {
-        val data = """
-            {"prisma":true,"movie":{"source":"other","id":90,"tmdb_id":"12","media_type":"movie"}}
-        """
-        val catalog = ArtworkCatalog { url, _ ->
-            assertEquals(
-                "https://luno.ws/api/luno/3/movie/12/images?include_image_language=en,null&language=en",
-                url,
-            )
-            """{"logos":[{"file_path":"/original.png","iso_639_1":null}]}"""
-        }
-        val result = playbackArtwork(data, "en", category = "tv", poster = poster).resolve(catalog)
-        assertEquals(poster, result.backdrop)
-        assertEquals("$images/w500/original.png", result.logo)
-    }
-
-    @Test
-    fun brokenLinksFallThroughToEmbeddedArtworkBeforeTheCatalog() = runBlocking {
+    fun brokenLinksFallThroughToLocalizedImagesAndTextFreeBackgrounds() = runBlocking {
         val data = """
             {
-                "prisma": true,
                 "movie": {
-                    "id": 12,
+                    "img": "$poster",
                     "background_image": "https://example.org/missing.jpg",
                     "logo": "https://example.org/missing.png",
                     "images": {
-                        "backdrops": [{"file_path":"/scene.jpg"}],
+                        "backdrops": [
+                            {"file_path":"/title.jpg","iso_639_1":"ru"},
+                            {"file_path":"/scene.jpg","iso_639_1":null}
+                        ],
                         "logos": [
                             null,
                             {"file_path":"/neutral.png"},
-                            {"file_path":"/english.png","iso_639_1":"en"}
+                            {"file_path":"/english.png","iso_639_1":"en"},
+                            {"file_path":"/localized.svg","iso_639_1":"ru"}
                         ]
                     }
                 }
             }
         """
         val result = playbackArtwork(data, "ru").resolve { "missing" !in it }
-        assertEquals("$images/w1280/scene.jpg", result.backdrop)
-        assertEquals("$images/w500/english.png", result.logo)
+        assertEquals("$proxy/w1280/scene.jpg", result.backdrop)
+        assertEquals("$proxy/original/localized.svg", result.logo)
+        val fallback = playbackArtwork(data, "de").resolve { "missing" !in it }
+        assertEquals("$proxy/w500/english.png", fallback.logo)
     }
 
     @Test
-    fun failedImageAndItsMirrorAreSkippedWhenTheyReappearInTheCatalog() = runBlocking {
-        val data = """{"prisma":true,"movie":{"id":12,"logo_path":"/missing.png"}}"""
-        val catalog = ArtworkCatalog { _, _ ->
-            """
-                {
-                    "logos": [{"file_path":"/missing.png"},{"file_path":"/other.png"}],
-                    "posters": [{"file_path":"/poster.jpg"}]
+    fun repeatedBrokenUrlsAreSkippedAndPosterRemainsTheLastResort() = runBlocking {
+        val data = """
+            {
+                "movie": {
+                    "img": "$poster",
+                    "background_image": "$proxy/w1280/scene.jpg",
+                    "backdrop_path": "/scene.jpg",
+                    "logo": "$proxy/w500/title.png",
+                    "images": {"logos":[{"file_path":"/title.png"}]}
                 }
-            """
-        }
+            }
+        """
         val attempts = mutableListOf<String>()
-        val result = playbackArtwork(data, "en").resolve(catalog) {
+        val result = playbackArtwork(data, "en", poster = poster).resolve {
             attempts.add(it)
-            "missing" !in it && !it.startsWith(images)
+            it == poster
         }
-        assertEquals("$tmdb/w500/other.png", result.logo)
-        assertEquals("$tmdb/w780/poster.jpg", result.backdrop)
-        assertEquals(2, attempts.count { "missing" in it })
+        assertEquals(Loaded(poster, null), result)
+        assertEquals(3, attempts.size)
         assertEquals(attempts.distinct(), attempts)
     }
 
     @Test
-    fun customAndSignedLinksAreNeverSentToImageMirrors() = runBlocking {
-        val custom = "https://example.org/t/p/w500/secret.png"
-        val signed = "$images/w1280/picture.jpg?token=private"
-        val data = """{"prisma":true,"movie":{"id":12,"logo":"$custom","background_image":"$signed"}}"""
-        val attempts = mutableListOf<String>()
-        val catalog = ArtworkCatalog { _, _ -> """{"logos":[]}""" }
-        playbackArtwork(data, "ru").resolve(catalog) {
-            attempts.add(it)
-            false
-        }
-        assertEquals(setOf(custom, signed), attempts.toSet())
+    fun directAndSignedLinksStayIntactWithoutAProxy() = runBlocking {
+        val signed = "https://cdn.example.org/picture.jpg?token=private"
+        val custom = "https://example.org/logo.png"
+        val data = """{"logo":"$custom","movie":{"background_image":"$signed"}}"""
+        assertEquals(Loaded(signed, custom), playbackArtwork(data, "en").resolve())
+        assertEquals(Loaded(signed, null), playbackArtwork("invalid", "ru", poster = signed).resolve())
     }
 
     @Test
-    fun catalogUsesTheBackupAndCachesSuccessByLanguage() = runBlocking {
-        val requests = mutableListOf<String>()
-        val catalog = ArtworkCatalog { url, _ ->
-            requests.add(url)
-            if (url.startsWith("https://luno.ws/")) throw IOException("offline")
-            """{"backdrops":[{"file_path":"/fallback.jpg"}]}"""
-        }
-        for (language in listOf("ru", "ru", "en")) {
-            val result = playbackArtwork(idOnly, language).resolve(catalog)
-            assertEquals("https://imgru.stull.xyz/t/p/w1280/fallback.jpg", result.backdrop)
-        }
-        assertEquals(4, requests.size)
-        assertEquals(2, requests.count { it.startsWith("https://api.stull.xyz/api/luno/3/movie/12/") })
+    fun signedPosterTakesPriorityOverARelativeThumbnail() = runBlocking {
+        val data = """{"movie":{"img":"/thumbnail.jpg","logo_path":"/title.png"}}"""
+        val signed = "$poster?token=private"
+        val result = playbackArtwork(data, "ru", poster = signed).resolve()
+        assertEquals(Loaded(signed, "$proxy/w500/title.png"), result)
     }
 
     @Test
-    fun retriesEmptyResultsOnTheNextLaunch() = runBlocking {
-        var online = false
-        val catalog = ArtworkCatalog { _, _ ->
-            if (online) """{"logos":[{"file_path":"/title.png"}]}""" else "{}"
-        }
-        val card = playbackArtwork(idOnly, "ru")
-        assertNull(card.resolve(catalog).logo)
-        online = true
-        assertEquals("$images/w500/title.png", card.resolve(catalog).logo)
-    }
-
-    @Test
-    fun prismaImagePathsCanUseAMirrorWithoutAnId() = runBlocking {
-        val data = """{"prisma":true,"movie":{"backdrop_path":"/scene.jpg","logo_path":"/title.png"}}"""
-        val result = playbackArtwork(data, "ru").resolve { it.startsWith(tmdb) }
-        assertEquals("$tmdb/w1280/scene.jpg", result.backdrop)
-        assertEquals("$tmdb/w500/title.png", result.logo)
-    }
-
-    @Test
-    fun nonPrismaCardsKeepTheOriginalImageHostAndDoNotRequestMetadata() = runBlocking {
-        val data = """{"movie":{"id":12,"backdrop_path":"/scene.jpg","logo_path":"/title.png"}}"""
-        val result = playbackArtwork(data, "ru").resolve()
-        assertEquals("$tmdb/w1280/scene.jpg", result.backdrop)
-        assertEquals("$tmdb/w500/title.png", result.logo)
-    }
-
-    @Test
-    fun suppliedBackdropCanAppearWhileTheLogoIsStillLoading() = runBlocking {
-        val data = """{"prisma":true,"movie":{"id":12,"backdrop_path":"/scene.jpg"}}"""
-        val shown = CompletableDeferred<Unit>()
-        val catalog = ArtworkCatalog { _, _ ->
-            shown.await()
-            """{"logos":[{"file_path":"/title.png"}]}"""
-        }
-        withTimeout(2_000) {
-            playbackArtwork(data, "ru").load(
-                showBackdrop = { shown.complete(Unit) },
-                showLogo = { true },
-                catalog = catalog,
-            )
-        }
-    }
-
-    @Test
-    fun ignoresMalformedMetadataLocalPathsAndUnrelatedIds() = runBlocking {
+    fun malformedLinksAndLocalPathsAreIgnored() = runBlocking {
         val inputs = listOf(
             "invalid",
-            """{"movie":{"logo":"file:///local.png","id":12}}""",
-            """{"prisma":true,"movie":{"id":"1?token=other","logo_path":"/../logo.png"}}""",
-            """{"prisma":true,"movie":{"id":12,"source":"other","logo":"content://local/1"}}""",
-            """{"movie":{"id":12,"images":[],"logo":{},"background_image":false}}""",
+            """{"movie":{"logo":"file:///local.png","img":"content://local/1"}}""",
+            """{"movie":{"background_image":"//other.example.org/b.jpg","logo_path":"/../logo.png"}}""",
+            """{"movie":{"logo":"https://user:pass@other.example.org/logo.png","images":[]}}""",
+            """{"movie":{"logo":{},"background_image":false,"images":{"logos":[{"file_path":"/bad?x"}]}}}""",
         )
         for (input in inputs) {
-            val result = playbackArtwork(input, "ru", poster = poster).resolve()
-            assertEquals(poster, result.backdrop)
-            assertNull(result.logo)
+            assertEquals(Loaded(poster, null), playbackArtwork(input, "ru", poster = poster).resolve())
         }
     }
 
     @Test
-    fun missingImagesAndNetworkFailuresAreOptionalButCancellationPropagates() {
-        val card = playbackArtwork(idOnly, "ru")
+    fun onlyAStandardPosterPathSuppliesAnImageBase() = runBlocking {
+        val data = """{"movie":{"logo_path":"/title.png"}}"""
+        val invalid = listOf(
+            "https://user:pass@example.org/t/p/w300/photo.jpg",
+            "https://example.org/cover?path=/t/p/w300/photo.jpg",
+            "https://example.org/t/p/large/photo.jpg",
+            "https://example.org/t/p/w500/sub/photo.jpg",
+            "https://example.org/t/p/w500/file.txt",
+            "file:///t/p/w500/photo.jpg",
+        )
+        for (source in invalid) {
+            assertNull(playbackArtwork(data, "en", poster = source).resolve().logo)
+        }
+    }
+
+    @Test
+    fun storedPosterCanPreviewASeparateBackgroundWithoutLoadingTheSamePosterTwice() {
+        val card = playbackArtwork("", "ru", poster = poster)
+        assertNull(card.previewPoster(poster))
+        assertNull(card.previewPoster("https://user:pass@example.org/cover.jpg"))
+        val other = "https://example.org/cover.jpg"
+        assertEquals(other, card.previewPoster(other))
+    }
+
+    @Test
+    fun backdropCanAppearWhileTheLogoIsStillLoadingAndCancellationPropagates() {
+        val data = """{"movie":{"img":"$poster","backdrop_path":"/scene.jpg","logo_path":"/title.png"}}"""
+        val card = playbackArtwork(data, "ru")
         runBlocking {
-            val offline = ArtworkCatalog { _, _ -> throw IOException("offline") }
-            val invalid = ArtworkCatalog { _, _ -> "invalid" }
-            val empty = ArtworkCatalog { _, _ -> """{"logos":[]}""" }
-            for (catalog in listOf(offline, invalid, empty)) {
-                assertEquals(Loaded(null, null), card.resolve(catalog))
+            val shown = CompletableDeferred<Unit>()
+            withTimeout(2_000) {
+                card.load(
+                    showBackdrop = { shown.complete(Unit) },
+                    showLogo = {
+                        shown.await()
+                        true
+                    },
+                )
             }
         }
         assertThrows(CancellationException::class.java) {
             runBlocking {
-                card.resolve(ArtworkCatalog { _, _ -> throw CancellationException() })
+                card.load(showBackdrop = { true }, showLogo = { throw CancellationException() })
             }
         }
     }
