@@ -177,8 +177,9 @@ private suspend fun Context.verify(apk: File, release: Release): Boolean {
     val digest = apk.inputStream().use { it.sha256 { job.ensureActive() } }
     if (digest != release.sha256) return false
 
-    val flags = signingFlags() or PackageManager.GET_META_DATA
-    val owner = packageManager.getPackageInfo(packageName, flags).identity()
+    val signatures = signingFlags()
+    val owner = packageManager.getPackageInfo(packageName, signatures).identity()
+    val flags = archiveFlags(Build.VERSION.SDK_INT, signatures)
     val candidate = packageManager.getPackageArchiveInfo(apk.path, flags) ?: return false
     if (release.kind != ModuleKind.CLIENT) {
         val module = release.kind
@@ -203,6 +204,18 @@ internal fun signingFlags(): Int {
         PackageManager.GET_SIGNING_CERTIFICATES
     } else {
         PackageManager.GET_SIGNATURES
+    }
+}
+
+@Suppress("DEPRECATION")
+internal fun archiveFlags(sdk: Int, signatures: Int): Int {
+    val flags = PackageManager.GET_META_DATA or signatures
+    // On Android 9 and 10 only GET_SIGNATURES triggers certificate collection
+    // for an APK file. Keep GET_SIGNING_CERTIFICATES to read current signers.
+    return if (sdk in Build.VERSION_CODES.P..Build.VERSION_CODES.Q) {
+        flags or PackageManager.GET_SIGNATURES
+    } else {
+        flags
     }
 }
 

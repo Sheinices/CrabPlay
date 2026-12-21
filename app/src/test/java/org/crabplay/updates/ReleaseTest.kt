@@ -1,5 +1,7 @@
 package org.crabplay.updates
 
+import android.content.pm.PackageManager
+import android.os.Build
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -117,9 +119,24 @@ class ReleaseTest {
         assertFalse(update.matches(installed.copy(versionCode = 3), candidate))
     }
 
+    @Suppress("DEPRECATION")
+    @Test
+    fun androidNineAndTenCollectArchiveCertificatesAndExposeCurrentSigners() {
+        val current = PackageManager.GET_SIGNING_CERTIFICATES
+        val legacy = PackageManager.GET_SIGNATURES
+        val metadata = PackageManager.GET_META_DATA
+        for (sdk in listOf(Build.VERSION_CODES.P, Build.VERSION_CODES.Q)) {
+            assertEquals(metadata or current or legacy, archiveFlags(sdk, current))
+        }
+        assertEquals(metadata or legacy, archiveFlags(Build.VERSION_CODES.O_MR1, legacy))
+        assertEquals(metadata or current, archiveFlags(Build.VERSION_CODES.R, current))
+    }
+
     @Test
     fun allCurrentSignersMustBeIdenticalAndNonEmpty() {
         val update = requireNotNull(parse())
+        assertFalse(update.matches(installed, candidate.copy(signers = emptySet())))
+        assertFalse(update.matches(installed.copy(signers = emptySet()), candidate))
         assertFalse(update.matches(installed, candidate.copy(signers = setOf("cert-b"))))
         assertFalse(update.matches(installed, candidate.copy(signers = setOf("cert-a", "cert-b"))))
         assertFalse(
