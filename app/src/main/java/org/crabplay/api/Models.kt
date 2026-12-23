@@ -10,6 +10,7 @@ data class Torrent(
     val name: String = "",
     val category: String = "",
     val poster: String = "",
+    val data: String = "",
     val timestamp: Long = 0,
     val size: Long = 0,
     val stat: Int = 0,

@@ -30,6 +30,9 @@ internal fun nextTarget(
     }
     val saved = media.firstOrNull { (server[it.id] ?: 0L) > 0L }
     if (saved != null) return PlayTarget(saved, server.getValue(saved.id))
+    detectDiscFolder(files)?.let { disc ->
+        return PlayTarget(disc.anchorFile, resumePosition(disc.anchorFile, local, server))
+    }
     return PlayTarget(media.first(), 0L)
 }
 

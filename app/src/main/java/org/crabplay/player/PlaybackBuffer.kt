@@ -36,11 +36,12 @@ internal class PlaybackBuffer(context: Context) : DefaultLoadControl() {
         )
     }
 
+    @Suppress("OVERRIDE_DEPRECATION")
     override fun calculateTargetBufferBytes(selections: Array<out ExoTrackSelection?>) = budget
 
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
         val target = plan
-        val allocated = allocator.totalBytesAllocated
+        val allocated = getAllocator(parameters.playerId).totalBytesAllocated
         val buffered = parameters.bufferedDurationUs
         loading = when {
             allocated >= budget || buffered >= target.highMs * 1000 -> false
@@ -54,6 +55,7 @@ internal class PlaybackBuffer(context: Context) : DefaultLoadControl() {
         val target = plan
         val threshold = if (parameters.rebuffering) target.refillMs else target.startMs
         val required = minOf(threshold * parameters.playbackSpeed, target.highMs * 0.8f)
-        return parameters.bufferedDurationUs >= required * 1000 || allocator.totalBytesAllocated >= budget
+        return parameters.bufferedDurationUs >= required * 1000 ||
+            getAllocator(parameters.playerId).totalBytesAllocated >= budget
     }
 }

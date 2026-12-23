@@ -50,6 +50,6 @@
     <string name="player_reset">Clear default player</string>
     <string name="player_password">CrabPlay keeps your password private. Players that accept only URLs may ask you to sign in.</string>
     <string name="player_missing">Player unavailable. Choose another.</string>
-    <string name="player_builtin">Built-in player</string>
+    <string name="player_builtin">Built-in CrabPlayer</string>
     <string name="enable_probe">Enable ffprobe</string>
 </resources>

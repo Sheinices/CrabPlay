@@ -217,7 +217,16 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean, selectionId: Int = 
                         mediaCount = mediaCount,
                         preparing = player.preparing == item.hash,
                         modifier = Modifier.weight(1f).focusRequester(primaryFocus),
-                        onPlay = { file, resume -> player.play(item.hash, file, resume) },
+                        onPlay = { file, resume ->
+                            val isDisc = org.crabplay.player.detectDiscFolder(item.files, file) != null
+                            player.play(
+                                item.hash,
+                                file,
+                                resume,
+                                files = item.files,
+                                openAsDisc = isDisc,
+                            )
+                        },
                         onCancel = player::cancel,
                     )
                     TorrentMenu(
@@ -342,7 +351,11 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean, selectionId: Int = 
                 resumeMs = resumeMs,
                 current = file == target?.file && mediaCount > 1,
                 modifier = firstRowModifier,
-                onPlay = { player.play(item.hash, file, resumeMs) },
+                onPlay = {
+                    val lower = file.name.lowercase()
+                    val openDisc = lower == "index.bdmv" || lower == "video_ts.ifo" || lower.endsWith(".mpls")
+                    player.play(item.hash, file, resumeMs, files = item.files, openAsDisc = openDisc)
+                },
                 onMore = { actionsOpen = true },
             )
         }

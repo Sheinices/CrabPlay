@@ -6,8 +6,94 @@
     <string name="player_retry">Повторить</string>
     <string name="player_error_title">Не удалось начать просмотр</string>
     <string name="player_error_network">Поток недоступен. Проверьте подключение к серверу и наличие пиров у раздачи.</string>
-    <string name="player_error_format">Устройство не смогло воспроизвести этот формат. Попробуйте открыть файл в другом плеере.</string>
+    <string name="player_error_format">Устройство не смогло воспроизвести этот формат. Попробуйте сменить декодер или открыть файл в другом плеере.</string>
     <string name="player_error_generic">Воспроизведение прервано. Повторите попытку или откройте файл в другом плеере.</string>
+    <string name="player_error_disc">Не удалось прочитать структуру диска. Проверьте доступность раздачи и повторите попытку.</string>
     <string name="player_invalid_url">Некорректная ссылка на поток</string>
     <string name="player_no_external">Нет приложения для воспроизведения этого файла</string>
+
+    <string name="player_play">Воспроизвести</string>
+    <string name="player_pause">Пауза</string>
+    <string name="player_prev_episode">Предыдущая серия</string>
+    <string name="player_next_episode">Следующая серия</string>
+    <string name="player_lock">Заблокировать экран</string>
+    <string name="player_unlock">Разблокировать</string>
+    <string name="player_locked_hint">Экран заблокирован</string>
+    <string name="player_speed_boost">2× ускорение</string>
+    <string name="player_buffering">Буферизация…</string>
+    <string name="player_reading_disc">Чтение структуры диска…</string>
+    <string name="player_ffmpeg_fallback">Переключение на FFmpeg-демультиплексор…</string>
+
+    <string name="player_audio">Аудио</string>
+    <string name="player_subtitles">Субтитры</string>
+    <string name="player_chapters">Главы</string>
+    <string name="player_titles">Разделы диска</string>
+    <string name="player_speed">Скорость</string>
+    <string name="player_aspect">Экран</string>
+    <string name="player_settings">Настройки</string>
+
+    <string name="player_audio_empty">Аудиодорожки не найдены</string>
+    <string name="player_audio_default">По умолчанию</string>
+    <string name="player_audio_unsupported">Не поддерживается на этом устройстве</string>
+    <string name="player_audio_apac_hint">Apple APAC не поддерживается на Android; используется совместимая дорожка</string>
+    <string name="player_audio_passthrough">Сквозной вывод (HDMI / eARC)</string>
+    <string name="player_audio_passthrough_hint">TrueHD Atmos, DTS:X, DTS-HD MA, E-AC-3 Atmos, AC-3</string>
+    <string name="player_audio_passthrough_pcm">Программное декодирование в PCM</string>
+    <string name="player_audio_sink_formats">Доступно по HDMI: %1$s</string>
+    <string name="player_audio_sink_pcm_only">Устройство принимает только PCM</string>
+
+    <string name="player_subs_off">Выкл</string>
+    <string name="player_subs_forced_only">Только принуд.</string>
+    <string name="player_subs_forced_badge">Принуд.</string>
+    <string name="player_subs_external_badge">Внешние</string>
+    <string name="player_subs_cc_badge">Скрытые</string>
+    <string name="player_subs_empty">Встроенные субтитры отсутствуют</string>
+    <string name="player_subs_pick_file">Загрузить файл субтитров…</string>
+    <string name="player_subs_added">Субтитры добавлены</string>
+    <string name="player_subs_delay">Задержка субтитров</string>
+    <string name="player_subs_delay_value">%1$+.1f с</string>
+    <string name="player_subs_delay_zero">0.0 с</string>
+    <string name="player_subs_delay_reset">Сброс</string>
+    <string name="player_subs_size">Размер текста</string>
+    <string name="player_subs_size_small">Мелкий</string>
+    <string name="player_subs_size_normal">Обычный</string>
+    <string name="player_subs_size_large">Крупный</string>
+    <string name="player_subs_size_xlarge">Огромный</string>
+
+    <string name="player_aspect_fit">Вписать</string>
+    <string name="player_aspect_fill">Заполнить (убрать полосы)</string>
+    <string name="player_aspect_zoom_21_9">Зум 21:9 (убрать чёрные полосы)</string>
+    <string name="player_aspect_zoom_115">Увеличить +15%</string>
+    <string name="player_aspect_stretch">Растянуть</string>
+    <string name="player_aspect_16_9">16:9</string>
+    <string name="player_aspect_4_3">4:3</string>
+
+    <string name="player_decoder">Декодер видео</string>
+    <string name="player_decoder_auto">Авто (HW + FFmpeg)</string>
+    <string name="player_decoder_hw">Аппаратный</string>
+    <string name="player_decoder_sw">Программный (FFmpeg)</string>
+    <string name="player_dv7_mode">Dolby Vision Profile 7</string>
+    <string name="player_dv7_auto">Авто</string>
+    <string name="player_dv7_hdr10">Совместимый HDR10</string>
+    <string name="player_auto_forced_subs">Принудительные субтитры</string>
+    <string name="player_auto_forced_subs_hint">Включать автоматически, когда субтитры выключены</string>
+    <string name="player_frame_rate">Авточастота кадров</string>
+    <string name="player_frame_rate_hint">Подстраивать частоту экрана под видео</string>
+    <string name="player_show_info_panel">Инфо-панель в плеере</string>
+    <string name="player_show_info_panel_hint">Показывать параметры потока и кэша при открытии интерфейса</string>
+    <string name="player_seek_step">Шаг перемотки</string>
+    <string name="player_seek_step_value">%1$d с</string>
+    <string name="player_device_hdr">Экран: %1$s</string>
+    <string name="player_device_sdr">Экран: SDR</string>
+    <string name="player_try_software">Попробовать FFmpeg</string>
+
+    <string name="player_brightness">Яркость</string>
+    <string name="player_volume">Громкость</string>
+    <string name="player_chapter_number">Глава %1$d</string>
+    <string name="player_builtin_settings">Параметры CrabPlayer</string>
+    <string name="player_info_video">Видео</string>
+    <string name="player_info_audio">Звук</string>
+    <string name="player_info_torrent">Раздача</string>
+    <string name="player_info_buffer">Буфер</string>
+    <string name="player_info_system">Нагрузка</string>
 </resources>

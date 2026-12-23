@@ -50,6 +50,6 @@
     <string name="player_reset">Сбросить выбор плеера</string>
     <string name="player_password">CrabPlay не передаёт пароль плееру. Если плеер принимает только ссылки, он может запросить пароль.</string>
     <string name="player_missing">Плеер недоступен. Выберите другой.</string>
-    <string name="player_builtin">Встроенный плеер</string>
+    <string name="player_builtin">Встроенный CrabPlayer</string>
     <string name="enable_probe">Включить ffprobe</string>
 </resources>

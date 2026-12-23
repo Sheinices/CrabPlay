@@ -1,15 +1,13 @@
 package org.crabplay.diagnostics
 
 import android.content.Context
-import android.graphics.Color
 import android.os.Debug
 import android.os.Process
 import android.os.SystemClock
-import android.widget.ImageButton
-import android.widget.TextView
 import androidx.annotation.OptIn
-import androidx.compose.ui.graphics.toArgb
-import androidx.core.view.isVisible
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
@@ -30,21 +28,33 @@ import org.crabplay.api.CrabApi
 import org.crabplay.api.PlaybackCache
 import org.crabplay.api.isInfoHash
 import org.crabplay.player.PlaybackBuffer
-import org.crabplay.ui.FocusAccent
+import org.crabplay.player.PlayerMediaInfo
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
 
+internal data class PlaybackTelemetry(
+    val serverLine: String? = null,
+    val videoLine: String? = null,
+    val audioLine: String? = null,
+    val torrentLine: String? = null,
+    val bufferLine: String? = null,
+    val systemLine: String? = null,
+    val statusHint: String? = null,
+) {
+    val hasAny: Boolean
+        get() = serverLine != null || videoLine != null || audioLine != null ||
+            torrentLine != null || bufferLine != null || systemLine != null || statusHint != null
+}
+
 @OptIn(UnstableApi::class)
 internal class PlaybackMeter(
-    private val overlay: TextView,
-    private val toggle: ImageButton,
+    private val context: Context,
     private val fileKey: String,
     private val name: String,
     private val source: CrabApi,
     private val length: Long,
-    private val strip: CacheStrip?,
 ) : TransferListener {
-    private val history = DiagnosticHistory(overlay.context)
+    private val history = DiagnosticHistory(context)
     private val bytes = AtomicLong()
     private var sampler: Job? = null
     private var startedAt = 0L
@@ -54,46 +64,48 @@ internal class PlaybackMeter(
     private var scope: CoroutineScope? = null
     private var polling: Job? = null
     private var controlsVisible = false
-    private var cache: PlaybackCache? = null
     private var version: String? = null
     private val endpoint = source.baseUrl.toHttpUrl()
+    private var activePlayer: ExoPlayer? = null
+    private var lastSystemLine: String? = null
 
-    init {
-        toggle.setOnClickListener { toggleOverlay() }
-        refreshOverlay()
-    }
+    var overlayVisible by mutableStateOf(history.showOverlay)
+        private set
+
+    var telemetry by mutableStateOf(PlaybackTelemetry())
+        private set
+
+    var playbackCache by mutableStateOf<PlaybackCache?>(null)
+        private set
 
     fun toggleOverlay() {
         history.showOverlay = !history.showOverlay
-        refreshOverlay()
-    }
-
-    private fun refreshOverlay() {
-        val enabled = history.showOverlay
-        overlay.isVisible = enabled
-        val label = if (enabled) R.string.diagnostics_hide else R.string.diagnostics_show
-        toggle.contentDescription = toggle.context.getString(label)
-        val accentId = toggle.context
-            .getSharedPreferences("preferences", Context.MODE_PRIVATE)
-            .getString("focusColor", FocusAccent.White.id)
-            .orEmpty()
-        val active = FocusAccent.fromId(accentId).palette(dark = true).primary.toArgb()
-        toggle.setColorFilter(if (enabled) active else Color.argb(170, 255, 255, 255))
+        overlayVisible = history.showOverlay
         updatePolling()
+        activePlayer?.let(::refreshTelemetry)
     }
 
     fun controls(visible: Boolean) {
         controlsVisible = visible
         updatePolling()
+        if (visible) {
+            activePlayer?.let(::refreshTelemetry)
+        }
+    }
+
+    fun refreshNow(player: ExoPlayer) {
+        activePlayer = player
+        if (controlsVisible || overlayVisible) {
+            refreshTelemetry(player)
+        }
     }
 
     private fun updatePolling() {
         val active = scope
-        if (active == null || (!overlay.isVisible && !controlsVisible)) {
+        if (active == null || (!overlayVisible && !controlsVisible)) {
             polling?.cancel()
             polling = null
-            cache = null
-            strip?.show(null)
+            playbackCache = null
             return
         }
         val hash = fileKey.substringBefore(':')
@@ -107,8 +119,7 @@ internal class PlaybackMeter(
                 } catch (_: IOException) {
                     null
                 }
-                cache = sample
-                strip?.show(sample?.takeIf { it.fileLength == length })
+                playbackCache = sample?.takeIf { length <= 0L || it.fileLength == length }
                 failures = if (sample == null) failures + 1 else 0
                 if (sample != null && version == null) {
                     version = sample.server ?: try {
@@ -117,6 +128,7 @@ internal class PlaybackMeter(
                         null
                     } ?: "CrabServer"
                 }
+                activePlayer?.let(::refreshTelemetry)
                 delay(2000)
             }
         }
@@ -132,51 +144,82 @@ internal class PlaybackMeter(
         seekTimer.ready(SystemClock.elapsedRealtime())
     }
 
-    private fun details(player: ExoPlayer, bitrate: Double): String {
-        val context = overlay.context
-        val rows = mutableListOf<String>()
-        val sample = cache
-        version?.let {
+    private fun refreshTelemetry(player: ExoPlayer) {
+        val duration = player.duration
+        val bitrate = if (duration > 0 && length > 0) length / (duration * 125.0) else 0.0
+        val sample = playbackCache
+
+        val serverLine = version?.let {
             val local = endpoint.host in setOf("127.0.0.1", "::1", "localhost")
             val place = context.getString(if (local) R.string.meter_local else R.string.meter_remote)
-            rows.add("$it  ·  $place  ·  ${endpoint.port}")
+            "$it · $place · ${endpoint.port}"
         }
-        val quality = player.videoFormat?.takeIf { it.width > 0 && it.height > 0 }?.let {
-            "${it.width}×${it.height}"
+
+        val vf = player.videoFormat
+        val resolution = vf?.takeIf { it.width > 0 && it.height > 0 }?.let {
+            val fps = if (it.frameRate > 0f) " %.2f fps".format(it.frameRate) else ""
+            "${it.width}×${it.height}$fps"
         }
-        val rate = bitrate.takeIf { it > 0 }?.let { context.getString(R.string.meter_rate, it) }
-        val title = listOfNotNull(quality, rate)
-        if (title.isNotEmpty()) rows.add(title.joinToString("  ·  "))
-        if (sample != null) {
-            val transfer = buildList {
-                sample.speed?.let { add(context.getString(R.string.meter_torrent, it / 125_000.0)) }
-                sample.peers?.let { peers ->
-                    val known = sample.totalPeers?.takeIf { it > 0 }
+        val vCodec = vf?.let { PlayerMediaInfo.videoCodecLabel(it) }
+        val hdr = vf?.let { PlayerMediaInfo.hdrBadge(it) }
+        val fileRate = bitrate.takeIf { it > 0 }?.let { context.getString(R.string.meter_rate, it) }
+        val videoLine = listOfNotNull(resolution, vCodec, hdr, fileRate)
+            .joinToString(" · ")
+            .ifEmpty { null }
+
+        val audioLine = player.audioFormat?.let { af ->
+            val aCodec = PlayerMediaInfo.audioCodecLabel(af)
+            val ch = PlayerMediaInfo.channelLayoutLabel(af.channelCount)
+            val sr = if (af.sampleRate > 0) "${af.sampleRate / 1000} kHz" else null
+            listOfNotNull(aCodec, ch, sr).joinToString(" · ").ifEmpty { null }
+        }
+
+        val torrentLine = sample?.let {
+            buildList {
+                it.speed?.let { sp -> add("%.1f Мбит/с".format(sp / 125_000.0)) }
+                it.peers?.let { peers ->
+                    val known = it.totalPeers?.takeIf { t -> t > 0 }
                     val count = if (known == null) peers.toString() else "$peers/$known"
                     add(context.getString(R.string.meter_peers, count))
                 }
-                sample.seeders?.let { add(context.getString(R.string.meter_seeds, it)) }
+                it.seeders?.let { s -> add(context.getString(R.string.meter_seeds, s)) }
+            }.joinToString(" · ").ifEmpty { null }
+        }
+
+        val bufferParts = buildList {
+            add(context.getString(R.string.meter_buffer, player.totalBufferedDuration / 1000.0))
+            if (sample != null) {
+                add(
+                    context.getString(
+                        R.string.meter_cache,
+                        sample.filled.toDouble() / MIB,
+                        sample.capacity.toDouble() / MIB,
+                    ),
+                )
+                sample.ahead?.let { a -> add(context.getString(R.string.meter_ahead, a.toDouble() / MIB)) }
             }
-            if (transfer.isNotEmpty()) rows.add(transfer.joinToString("  ·  "))
-            val cacheSize = context.getString(
-                R.string.meter_cache,
-                sample.filled.toDouble() / MIB,
-                sample.capacity.toDouble() / MIB,
-            )
-            val ahead = sample.ahead?.let { context.getString(R.string.meter_ahead, it.toDouble() / MIB) }
-            rows.add(listOfNotNull(cacheSize, ahead).joinToString("  ·  "))
+            seekTimer.lastMs?.let { s -> add(context.getString(R.string.meter_seek, s / 1000.0)) }
         }
-        val buffer = context.getString(R.string.meter_buffer, player.totalBufferedDuration / 1000.0)
-        val seek = seekTimer.lastMs?.let { context.getString(R.string.meter_seek, it / 1000.0) }
-        rows.add(listOfNotNull(buffer, seek).joinToString("  ·  "))
-        if (sample?.speed == 0L && player.totalBufferedDuration >= 5000) {
-            rows.add(context.getString(R.string.meter_reserve))
-        } else if (player.playbackState == Player.STATE_BUFFERING && player.playWhenReady &&
-            sample?.ahead == 0L && sample.peers == 0
-        ) {
-            rows.add(context.getString(R.string.meter_waiting))
+        val bufferLine = bufferParts.joinToString(" · ").ifEmpty { null }
+
+        val statusHint = when {
+            sample?.speed == 0L && player.totalBufferedDuration >= 5000 ->
+                context.getString(R.string.meter_reserve)
+            player.playbackState == Player.STATE_BUFFERING && player.playWhenReady &&
+                sample?.ahead == 0L && sample.peers == 0 ->
+                context.getString(R.string.meter_waiting)
+            else -> null
         }
-        return rows.joinToString("\n")
+
+        telemetry = PlaybackTelemetry(
+            serverLine = serverLine,
+            videoLine = videoLine,
+            audioLine = audioLine,
+            torrentLine = torrentLine,
+            bufferLine = bufferLine,
+            systemLine = lastSystemLine,
+            statusHint = statusHint,
+        )
     }
 
     private fun counters() = Counters(
@@ -187,17 +230,18 @@ internal class PlaybackMeter(
 
     fun start(scope: CoroutineScope, player: ExoPlayer, buffer: PlaybackBuffer) {
         this.scope = scope
+        this.activePlayer = player
         seekTimer.reset()
         updatePolling()
         bytes.set(0)
         startedAt = System.currentTimeMillis()
         baseline = counters()
         peakPssKiB = 0
-        overlay.setText(R.string.diagnostics_collecting)
+        lastSystemLine = null
+        refreshTelemetry(player)
         sampler = scope.launch {
             var last = baseline
             while (isActive) {
-                // PSS covers native allocations (including the embedded engine) and the JVM.
                 val pssKiB = withContext(Dispatchers.Default) { Debug.getPss() }
                 peakPssKiB = maxOf(peakPssKiB, pssKiB)
                 delay(1_500)
@@ -205,7 +249,7 @@ internal class PlaybackMeter(
                 val interval = current.since(last)
                 last = current
                 val duration = player.duration
-                val bitrate = if (duration > 0) length / (duration * 125.0) else 0.0
+                val bitrate = if (duration > 0 && length > 0) length / (duration * 125.0) else 0.0
                 buffer.sample(
                     player.bufferedPosition,
                     player.totalBufferedDuration,
@@ -213,18 +257,18 @@ internal class PlaybackMeter(
                     player.playbackParameters.speed,
                     bitrate,
                 )
-                if (overlay.isVisible) {
-                    val context = overlay.context
-                    val memory = if (pssKiB > 0) {
-                        context.getString(R.string.diagnostics_memory, pssKiB / 1024.0)
-                    } else {
-                        "—"
-                    }
-                    val load = context.getString(
-                        R.string.diagnostics_overlay,
-                        interval.cpuPercent, memory, interval.mbps, current.bytes.toDouble() / MIB,
-                    )
-                    overlay.text = listOf(details(player, bitrate), load).joinToString("\n")
+                val memory = if (pssKiB > 0) {
+                    context.getString(R.string.diagnostics_memory, pssKiB / 1024.0)
+                } else {
+                    "—"
+                }
+                lastSystemLine = "CPU %.0f%% · %s · %.1f Мбит/с".format(
+                    interval.cpuPercent,
+                    memory,
+                    interval.mbps,
+                )
+                if (controlsVisible || overlayVisible) {
+                    refreshTelemetry(player)
                 }
             }
         }
@@ -232,6 +276,7 @@ internal class PlaybackMeter(
 
     fun stop(reachedReady: Boolean) {
         scope = null
+        activePlayer = null
         updatePolling()
         sampler?.cancel()
         sampler = null

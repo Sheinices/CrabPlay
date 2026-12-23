@@ -18,6 +18,7 @@ internal fun JsonObject.toTorrent(): Torrent {
         name = text("name").orEmpty(),
         category = text("category").orEmpty(),
         poster = text("poster").orEmpty(),
+        data = text("data").orEmpty(),
         timestamp = get("timestamp")?.asLong ?: 0,
         size = get("torrent_size")?.asLong ?: 0,
         stat = get("stat").asInt,

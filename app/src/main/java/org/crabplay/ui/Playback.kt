@@ -29,7 +29,13 @@ import org.crabplay.player.awaitFiles
 import org.crabplay.player.nextTarget
 import java.io.IOException
 
-internal data class PlayRequest(val hash: String, val file: TorrentFile, val resumeMs: Long)
+internal data class PlayRequest(
+    val hash: String,
+    val file: TorrentFile,
+    val resumeMs: Long,
+    val files: List<TorrentFile> = emptyList(),
+    val openAsDisc: Boolean = false,
+)
 
 /** Starts playback from any screen and remembers what is being prepared. */
 @Stable
@@ -51,7 +57,14 @@ class PlayerController internal constructor(
 
     fun history(hash: String): Map<Int, PlaybackProgress> = PlaybackHistory.forTorrent(context, hash)
 
-    fun play(hash: String, file: TorrentFile, resumeMs: Long, choice: String = model.playerChoice) {
+    fun play(
+        hash: String,
+        file: TorrentFile,
+        resumeMs: Long,
+        choice: String = model.playerChoice,
+        files: List<TorrentFile> = emptyList(),
+        openAsDisc: Boolean = false,
+    ) {
         val client = model.api ?: return
         val url = try {
             client.streamUrl(hash, file)
@@ -59,8 +72,21 @@ class PlayerController internal constructor(
             model.message = R.string.operation_failed
             return
         }
+        val torrent = model.selected?.takeIf { it.hash == hash }
+            ?: model.torrents.firstOrNull { it.hash == hash }
+        val torrentFiles = files.ifEmpty { torrent?.files.orEmpty() }
+        val artwork = if (model.showCovers && torrent != null && (torrent.data.isNotBlank() || torrent.poster.isNotBlank())) {
+            val lang = context.resources.configuration.locales[0].language
+            org.crabplay.playbackArtwork(
+                data = torrent.data,
+                language = lang,
+                poster = torrent.poster,
+            )
+        } else {
+            null
+        }
         when (choice) {
-            "ask" -> request = PlayRequest(hash, file, resumeMs)
+            "ask" -> request = PlayRequest(hash, file, resumeMs, torrentFiles, openAsDisc)
             "internal" -> {
                 val settings = model.settings
                 val sync = settings?.trackTimecode == true && !settings.readOnly
@@ -69,12 +95,17 @@ class PlayerController internal constructor(
                         context, client, url, file.name, "$hash:${file.id}", file.length,
                         syncAddress = client.baseUrl.takeIf { sync },
                         resumeMs = resumeMs,
+                        hash = hash,
+                        torrentFiles = torrentFiles,
+                        targetFile = file,
+                        openAsDisc = openAsDisc,
+                        artwork = artwork,
                     ),
                 )
             }
             else -> if (!PlayerActivity.openExternal(context, client, url, file.name, file.length, choice)) {
                 if (choice == model.playerChoice) model.choosePlayer("ask")
-                request = PlayRequest(hash, file, resumeMs)
+                request = PlayRequest(hash, file, resumeMs, torrentFiles, openAsDisc)
             }
         }
     }
@@ -104,7 +135,14 @@ class PlayerController internal constructor(
                 if (target == null) {
                     model.message = R.string.no_media
                 } else if (model.api === client) {
-                    play(item.hash, target.file, target.resumeMs)
+                    val isDisc = org.crabplay.player.detectDiscFolder(full.files, target.file) != null
+                    play(
+                        item.hash,
+                        target.file,
+                        target.resumeMs,
+                        files = full.files,
+                        openAsDisc = isDisc,
+                    )
                 }
             } catch (_: TimeoutCancellationException) {
                 model.message = R.string.failed_metadata
@@ -144,7 +182,14 @@ fun rememberPlayerController(model: LibraryModel): PlayerController {
     controller.request?.let { pending ->
         PlayerPicker(controller.model, false, { controller.request = null }) { choice ->
             controller.request = null
-            controller.play(pending.hash, pending.file, pending.resumeMs, choice)
+            controller.play(
+                pending.hash,
+                pending.file,
+                pending.resumeMs,
+                choice,
+                files = pending.files,
+                openAsDisc = pending.openAsDisc,
+            )
         }
     }
     return controller

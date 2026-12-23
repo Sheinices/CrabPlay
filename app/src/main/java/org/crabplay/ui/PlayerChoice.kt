@@ -102,12 +102,117 @@ internal fun PlayerPreference(model: LibraryModel) {
     if (model.api?.authenticated == true) {
         Caption(stringResource(R.string.player_password), Modifier.padding(horizontal = 4.dp))
     }
+    BuiltInPlayerSettings()
     if (open) {
         PlayerPicker(model, true, { open = false }) {
             model.choosePlayer(it)
             open = false
         }
     }
+}
+
+@Composable
+private fun BuiltInPlayerSettings() {
+    val context = LocalContext.current
+    val store = remember(context) { org.crabplay.player.PlayerPreferences(context) }
+    var prefs by remember(store) { mutableStateOf(store.load()) }
+    val capabilities = remember(context) { org.crabplay.player.MediaCapabilities.detect(context) }
+    LifecycleResumeEffect(store) {
+        prefs = store.load()
+        onPauseOrDispose { }
+    }
+    fun update(next: org.crabplay.player.PlayerSettings) {
+        prefs = next
+        store.save(next)
+    }
+
+    SectionHeader(R.string.player_builtin_settings)
+    SurfaceGroup(padding = 4.dp) {
+        val decoders = listOf(
+            org.crabplay.player.VideoDecoderPref.AUTO to R.string.player_decoder_auto,
+            org.crabplay.player.VideoDecoderPref.HARDWARE to R.string.player_decoder_hw,
+            org.crabplay.player.VideoDecoderPref.SOFTWARE to R.string.player_decoder_sw,
+        )
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Caption(stringResource(R.string.player_decoder))
+            SegmentedRow(
+                labels = decoders.map { stringResource(it.second) },
+                selectedIndex = decoders.indexOfFirst { it.first == prefs.decoder }.coerceAtLeast(0),
+                onSelect = { idx -> update(prefs.copy(decoder = decoders[idx].first)) },
+            )
+        }
+        GroupDivider(inset = 12.dp)
+        val dv7Options = listOf(
+            org.crabplay.player.Dv7Mode.AUTO to R.string.player_dv7_auto,
+            org.crabplay.player.Dv7Mode.HDR10_FALLBACK to R.string.player_dv7_hdr10,
+        )
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Caption(stringResource(R.string.player_dv7_mode))
+            SegmentedRow(
+                labels = dv7Options.map { stringResource(it.second) },
+                selectedIndex = dv7Options.indexOfFirst { it.first == prefs.dv7Mode }.coerceAtLeast(0),
+                onSelect = { idx -> update(prefs.copy(dv7Mode = dv7Options[idx].first)) },
+            )
+        }
+        GroupDivider(inset = 12.dp)
+        ToggleOption(
+            label = R.string.player_audio_passthrough,
+            checked = prefs.passthrough,
+            enabled = true,
+            onChange = { update(prefs.copy(passthrough = it)) },
+        )
+        GroupDivider(inset = 12.dp)
+        ToggleOption(
+            label = R.string.player_auto_forced_subs,
+            checked = prefs.autoForcedSubtitles,
+            enabled = true,
+            onChange = { update(prefs.copy(autoForcedSubtitles = it)) },
+        )
+        GroupDivider(inset = 12.dp)
+        ToggleOption(
+            label = R.string.player_frame_rate,
+            checked = prefs.frameRateMatching,
+            enabled = true,
+            onChange = { update(prefs.copy(frameRateMatching = it)) },
+        )
+        GroupDivider(inset = 12.dp)
+        ToggleOption(
+            label = R.string.player_show_info_panel,
+            checked = prefs.showInfoPanel,
+            enabled = true,
+            onChange = { update(prefs.copy(showInfoPanel = it)) },
+        )
+        GroupDivider(inset = 12.dp)
+        val steps = org.crabplay.player.PlayerPreferences.VALID_SEEK_STEPS
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Caption(stringResource(R.string.player_seek_step))
+            SegmentedRow(
+                labels = steps.map { stringResource(R.string.player_seek_step_value, it) },
+                selectedIndex = steps.indexOf(prefs.seekStepSeconds).coerceAtLeast(0),
+                onSelect = { idx -> update(prefs.copy(seekStepSeconds = steps[idx])) },
+            )
+        }
+    }
+    val hdrText = if (capabilities.hdrTypes.isNotEmpty()) {
+        stringResource(R.string.player_device_hdr, capabilities.hdrTypes.joinToString(", "))
+    } else {
+        stringResource(R.string.player_device_sdr)
+    }
+    val audioText = if (capabilities.passthroughFormats.isNotEmpty()) {
+        stringResource(R.string.player_audio_sink_formats, capabilities.passthroughFormats.joinToString(", "))
+    } else {
+        stringResource(R.string.player_audio_sink_pcm_only)
+    }
+    Caption("$hdrText  ·  $audioText", Modifier.padding(horizontal = 4.dp))
 }
 
 @Composable

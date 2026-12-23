@@ -29,6 +29,10 @@ internal class PlaybackArtwork(
         background.await()
     }
 
+    suspend fun loadLogo(showLogo: suspend (String) -> Boolean) {
+        loadFirst(logos, showLogo)
+    }
+
     private suspend fun loadFirst(urls: List<String>, show: suspend (String) -> Boolean) {
         for ((index, url) in urls.withIndex()) {
             // Give a slow server more time when there is nowhere else to try.

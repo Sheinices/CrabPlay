@@ -180,10 +180,17 @@ internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, fi
             owner.lifecycle.withResumed {
                 if (cancelled) return@withResumed
                 if (choice == "internal") {
+                    val isDisc = org.crabplay.player.detectDiscFolder(item.files, file) != null
                     val intent = PlayerActivity.intent(
                         context, client, url, title, "${item.hash}:${file.id}", file.length,
                         syncAddress = client.baseUrl.takeIf { sync && settings?.readOnly == false },
                         resumeMs = resume,
+                        hash = item.hash,
+                        torrentFiles = item.files,
+                        targetFile = file,
+                        openAsDisc = isDisc,
+                        artwork = artwork,
+                        logo = logo,
                     )
                     context.startActivity(intent)
                     finish(true)

@@ -6,8 +6,94 @@
     <string name="player_retry">Retry</string>
     <string name="player_error_title">Playback failed</string>
     <string name="player_error_network">The stream is unavailable. Check your server connection and the torrent’s peers.</string>
-    <string name="player_error_format">This device could not play the format. Try opening the file in another player.</string>
+    <string name="player_error_format">This device could not play the format. Try switching decoder mode or opening the file in another player.</string>
     <string name="player_error_generic">Playback was interrupted. Try again or open the file in another player.</string>
+    <string name="player_error_disc">Could not read the disc structure. Check torrent availability and try again.</string>
     <string name="player_invalid_url">Invalid stream URL</string>
     <string name="player_no_external">No app is available to play this file</string>
+
+    <string name="player_play">Play</string>
+    <string name="player_pause">Pause</string>
+    <string name="player_prev_episode">Previous episode</string>
+    <string name="player_next_episode">Next episode</string>
+    <string name="player_lock">Lock screen</string>
+    <string name="player_unlock">Unlock</string>
+    <string name="player_locked_hint">Screen locked</string>
+    <string name="player_speed_boost">2× speed</string>
+    <string name="player_buffering">Buffering…</string>
+    <string name="player_reading_disc">Reading disc structure…</string>
+    <string name="player_ffmpeg_fallback">Switching to FFmpeg demuxer…</string>
+
+    <string name="player_audio">Audio</string>
+    <string name="player_subtitles">Subtitles</string>
+    <string name="player_chapters">Chapters</string>
+    <string name="player_titles">Disc titles</string>
+    <string name="player_speed">Speed</string>
+    <string name="player_aspect">Aspect</string>
+    <string name="player_settings">Settings</string>
+
+    <string name="player_audio_empty">No audio tracks found</string>
+    <string name="player_audio_default">Default</string>
+    <string name="player_audio_unsupported">Not supported on this device</string>
+    <string name="player_audio_apac_hint">Apple APAC is not supported on Android; using compatible track</string>
+    <string name="player_audio_passthrough">Audio passthrough (HDMI / eARC)</string>
+    <string name="player_audio_passthrough_hint">TrueHD Atmos, DTS:X, DTS-HD MA, E-AC-3 Atmos, AC-3</string>
+    <string name="player_audio_passthrough_pcm">Software decode to PCM</string>
+    <string name="player_audio_sink_formats">HDMI output supports: %1$s</string>
+    <string name="player_audio_sink_pcm_only">Output accepts PCM only</string>
+
+    <string name="player_subs_off">Off</string>
+    <string name="player_subs_forced_only">Forced only</string>
+    <string name="player_subs_forced_badge">Forced</string>
+    <string name="player_subs_external_badge">External</string>
+    <string name="player_subs_cc_badge">CC</string>
+    <string name="player_subs_empty">No embedded subtitles</string>
+    <string name="player_subs_pick_file">Load subtitle file…</string>
+    <string name="player_subs_added">Subtitles added</string>
+    <string name="player_subs_delay">Subtitle delay</string>
+    <string name="player_subs_delay_value">%1$+.1f s</string>
+    <string name="player_subs_delay_zero">0.0 s</string>
+    <string name="player_subs_delay_reset">Reset</string>
+    <string name="player_subs_size">Text size</string>
+    <string name="player_subs_size_small">Small</string>
+    <string name="player_subs_size_normal">Normal</string>
+    <string name="player_subs_size_large">Large</string>
+    <string name="player_subs_size_xlarge">Extra large</string>
+
+    <string name="player_aspect_fit">Fit</string>
+    <string name="player_aspect_fill">Fill (crop bars)</string>
+    <string name="player_aspect_zoom_21_9">Zoom 21:9 (remove black bars)</string>
+    <string name="player_aspect_zoom_115">Zoom +15%</string>
+    <string name="player_aspect_stretch">Stretch</string>
+    <string name="player_aspect_16_9">16:9</string>
+    <string name="player_aspect_4_3">4:3</string>
+
+    <string name="player_decoder">Video decoder</string>
+    <string name="player_decoder_auto">Auto (HW + FFmpeg)</string>
+    <string name="player_decoder_hw">Hardware</string>
+    <string name="player_decoder_sw">Software (FFmpeg)</string>
+    <string name="player_dv7_mode">Dolby Vision Profile 7</string>
+    <string name="player_dv7_auto">Auto</string>
+    <string name="player_dv7_hdr10">HDR10 fallback</string>
+    <string name="player_auto_forced_subs">Forced subtitles</string>
+    <string name="player_auto_forced_subs_hint">Enable automatically when subtitles are off</string>
+    <string name="player_frame_rate">Match frame rate</string>
+    <string name="player_frame_rate_hint">Adjust display refresh rate to match video</string>
+    <string name="player_show_info_panel">Player info panel</string>
+    <string name="player_show_info_panel_hint">Show stream and cache details while controls are visible</string>
+    <string name="player_seek_step">Seek step</string>
+    <string name="player_seek_step_value">%1$d s</string>
+    <string name="player_device_hdr">Display: %1$s</string>
+    <string name="player_device_sdr">Display: SDR</string>
+    <string name="player_try_software">Try FFmpeg</string>
+
+    <string name="player_brightness">Brightness</string>
+    <string name="player_volume">Volume</string>
+    <string name="player_chapter_number">Chapter %1$d</string>
+    <string name="player_builtin_settings">CrabPlayer settings</string>
+    <string name="player_info_video">Video</string>
+    <string name="player_info_audio">Audio</string>
+    <string name="player_info_torrent">Torrent</string>
+    <string name="player_info_buffer">Buffer</string>
+    <string name="player_info_system">System</string>
 </resources>
