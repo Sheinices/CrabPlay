@@ -1,5 +1,8 @@
 CrabPlay is distributed under the GNU General Public License, version 3.
 It adapts the Android workflows and selected vector resources of TorrServe
 (https://github.com/YouROK/TorrServe) with a new interface and player.
+The built-in CrabPlayer uses AndroidX Media3 and NextLib
+(https://github.com/anilbeesetti/nextlib, GNU GPL v3), which bundles FFmpeg,
+dav1d, and libass for software decoding and subtitle rendering.
 The embedded CrabServerKit library includes additional components.
 See the LICENSE, NOTICE and THIRD_PARTY files in the CrabServer directory.
