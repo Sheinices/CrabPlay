@@ -2,6 +2,7 @@ package org.crabplay.updates
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -65,6 +66,7 @@ private fun DownloadModule(kind: ModuleKind, dismiss: () -> Unit) {
     var ready by remember { mutableStateOf<Release?>(null) }
     val busy = status == R.string.updates_checking || status == R.string.updates_downloading ||
         status == R.string.updates_verifying
+    val conflict = status == R.string.module_signature_conflict
     val focus = remember { FocusRequester() }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -77,6 +79,13 @@ private fun DownloadModule(kind: ModuleKind, dismiss: () -> Unit) {
         ready = null
         val source = store.source
         try {
+            // An untrusted module is unavailable to the player, but still occupies its package name.
+            val signatures = context.packageManager.checkSignatures(context.packageName, kind.packageId)
+            if (signatures == PackageManager.SIGNATURE_NO_MATCH) {
+                status = R.string.module_signature_conflict
+                return@LaunchedEffect
+            }
+
             val cached = store.catalog.releases[kind]
             val release = if (cached != null && store.isReady(cached) &&
                 context.canUpgrade(cached, includeMissing = true)
@@ -131,7 +140,7 @@ private fun DownloadModule(kind: ModuleKind, dismiss: () -> Unit) {
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(status))
+                Text(if (conflict) stringResource(status, component) else stringResource(status))
                 if (busy) {
                     if (progress in 0..99) {
                         LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
@@ -139,7 +148,7 @@ private fun DownloadModule(kind: ModuleKind, dismiss: () -> Unit) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
                 }
-                if (kind == ModuleKind.SERVER && missing) {
+                if (kind == ModuleKind.SERVER && missing && !conflict) {
                     Text(stringResource(R.string.module_optional))
                 } else if (ready != null) {
                     Text(stringResource(R.string.restart_hint))
@@ -153,6 +162,7 @@ private fun DownloadModule(kind: ModuleKind, dismiss: () -> Unit) {
             if (!busy) {
                 val release = ready
                 val label = when {
+                    conflict -> R.string.module_details
                     release == null -> R.string.retry
                     !permitted -> R.string.updates_allow
                     else -> R.string.updates_install
@@ -164,6 +174,12 @@ private fun DownloadModule(kind: ModuleKind, dismiss: () -> Unit) {
                     label = stringResource(label),
                     onClick = {
                         when {
+                            conflict -> {
+                                val module = Uri.fromParts("package", kind.packageId, null)
+                                if (open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, module))) {
+                                    dismiss()
+                                }
+                            }
                             release == null -> attempt++
                             !permitted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> {
                                 val app = Uri.fromParts("package", context.packageName, null)

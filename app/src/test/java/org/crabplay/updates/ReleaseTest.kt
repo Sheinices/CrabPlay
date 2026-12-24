@@ -1,7 +1,6 @@
 package org.crabplay.updates
 
 import android.content.pm.PackageManager
-import android.os.Build
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -142,15 +141,13 @@ class ReleaseTest {
 
     @Suppress("DEPRECATION")
     @Test
-    fun androidNineAndTenCollectArchiveCertificatesAndExposeCurrentSigners() {
+    fun apkArchivesRequestCertificateCollectionAndCurrentSigners() {
         val current = PackageManager.GET_SIGNING_CERTIFICATES
         val legacy = PackageManager.GET_SIGNATURES
         val metadata = PackageManager.GET_META_DATA
-        for (sdk in listOf(Build.VERSION_CODES.P, Build.VERSION_CODES.Q)) {
-            assertEquals(metadata or current or legacy, archiveFlags(sdk, current))
-        }
-        assertEquals(metadata or legacy, archiveFlags(Build.VERSION_CODES.O_MR1, legacy))
-        assertEquals(metadata or current, archiveFlags(Build.VERSION_CODES.R, current))
+
+        assertEquals(metadata or legacy, archiveFlags(legacy))
+        assertEquals(metadata or current or legacy, archiveFlags(current))
     }
 
     @Test

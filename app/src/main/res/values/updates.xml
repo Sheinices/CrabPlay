@@ -34,6 +34,8 @@
     <string name="updates_blocked">Система заблокировала установку приложения.</string>
     <string name="updates_probe_only">Доступен ffprobe %1$s</string>
     <string name="module_update">Обновить до %1$s</string>
+    <string name="module_signature_conflict">У модуля «CrabPlay · %1$s» другая подпись. Если это тестовая сборка, удалите только этот модуль в настройках Android. Затем вернитесь в CrabPlay и повторите установку.</string>
+    <string name="module_details">Настройки модуля</string>
     <string name="module_unpublished">Для этого устройства пока нет опубликованного модуля. Повторите проверку позже.</string>
     <string name="module_optional">Для удалённого сервера этот модуль не нужен. Нажмите «Отмена» и перейдите в раздел «Сервер».</string>
     <string name="module_unsupported">Модуль недоступен для этой архитектуры Android.</string>

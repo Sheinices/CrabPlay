@@ -179,7 +179,7 @@ private suspend fun Context.verify(apk: File, release: Release): Boolean {
 
     val signatures = signingFlags()
     val owner = packageManager.getPackageInfo(packageName, signatures).identity()
-    val flags = archiveFlags(Build.VERSION.SDK_INT, signatures)
+    val flags = archiveFlags(signatures)
     val candidate = packageManager.getPackageArchiveInfo(apk.path, flags) ?: return false
     if (release.kind != ModuleKind.CLIENT) {
         val module = release.kind
@@ -208,15 +208,10 @@ internal fun signingFlags(): Int {
 }
 
 @Suppress("DEPRECATION")
-internal fun archiveFlags(sdk: Int, signatures: Int): Int {
-    val flags = PackageManager.GET_META_DATA or signatures
-    // On Android 9 and 10 only GET_SIGNATURES triggers certificate collection
-    // for an APK file. Keep GET_SIGNING_CERTIFICATES to read current signers.
-    return if (sdk in Build.VERSION_CODES.P..Build.VERSION_CODES.Q) {
-        flags or PackageManager.GET_SIGNATURES
-    } else {
-        flags
-    }
+internal fun archiveFlags(signatures: Int): Int {
+    // Some builds, including Android TV 13, only collect APK certificates with
+    // GET_SIGNATURES. On API 28+ identity() still requires the current signers.
+    return PackageManager.GET_META_DATA or PackageManager.GET_SIGNATURES or signatures
 }
 
 internal fun File.containsServerVersion(expected: ServerVersion): Boolean {

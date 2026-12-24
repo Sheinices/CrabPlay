@@ -34,6 +34,8 @@
     <string name="updates_blocked">The system blocked app installation.</string>
     <string name="updates_probe_only">ffprobe %1$s is available</string>
     <string name="module_update">Update to %1$s</string>
+    <string name="module_signature_conflict">The installed “CrabPlay · %1$s” module has a different signature. If it is a test build, remove only that module in Android settings. Then return to CrabPlay and try again.</string>
+    <string name="module_details">Module settings</string>
     <string name="module_unpublished">No module is published for this device yet. Try again later.</string>
     <string name="module_optional">For a remote server, cancel this step and open Server.</string>
     <string name="module_unsupported">This Android architecture is unsupported.</string>
