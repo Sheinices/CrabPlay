@@ -6,6 +6,7 @@
     <string name="options_smart_start">Умный старт</string>
     <string name="options_smart_on">Умный старт включён</string>
     <string name="options_smart_off">Умный старт выключен</string>
+    <string name="options_smart_pending">Умный старт (не\u00A0сохранено)</string>
     <string name="options_smart_hint">Сервер ждёт предзагрузку видео до 10 секунд. После секунды ожидания при чтении плеер может получить непроверенные блоки. Возможны искажения. При ошибке проверки сервер отключит раннее чтение для этой раздачи.</string>
     <string name="options_smart_admin">Для настройки «Умного старта» и «Быстрого чтения» нужны права администратора.</string>
     <string name="options_smart_upgrade">Для «Умного старта» обновите CrabServer до версии 0.4.4 или новее.</string>
@@ -43,6 +44,11 @@
 
     <string name="options_restart">Сохранение этих настроек может прервать просмотр на подключённых устройствах.</string>
     <string name="options_save">Сохранить настройки сервера</string>
+    <string name="options_unsaved">Изменения не сохранены</string>
+    <string name="options_unsaved_tv">Изменения не сохранены. Нажмите → на пульте, затем ОК.</string>
+    <string name="options_unsaved_message">Сохранить настройки сервера перед выходом из раздела?</string>
+    <string name="options_discard">Не сохранять</string>
+    <string name="options_not_confirmed">Сервер не подтвердил изменения. Проверьте настройки и попробуйте сохранить ещё раз.</string>
     <string name="options_refresh">Обновить настройки с сервера</string>
     <string name="options_refreshed">Настройки загружены с сервера</string>
     <string name="options_current_value">Сейчас — %1$s</string>

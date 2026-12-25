@@ -30,6 +30,8 @@ class ApiException(val code: Int, response: ByteArray? = null) : IOException("Cr
     internal val limit = if (code == 503) ServerLimit.fromResponse(response) else null
 }
 
+internal class SettingsNotConfirmed : IOException("Server did not confirm the changed settings")
+
 private const val MAX_TORRENT_BYTES = 8L * 1024 * 1024
 private val INFO_HASH = Regex("([a-fA-F0-9]{40}|[a-zA-Z2-7]{32})")
 
@@ -295,7 +297,18 @@ class CrabApi(baseUrl: String, private val login: ServerLogin? = null) {
         gson.fromJson(body.charStream(), JsonObject::class.java).serverLoad()
     }
 
-    suspend fun updateSettings(previous: ServerSettings, settings: ServerSettings) {
+    internal suspend fun saveAndReadSettings(previous: ServerSettings, draft: ServerSettings): ServerSettings {
+        val patch = updateSettings(previous, draft)
+        val saved = settings()
+        // A successful HTTP response alone does not mean the server applied the edits.
+        val actual = gson.toJsonTree(saved).asJsonObject
+        if (patch.entrySet().any { (key, value) -> actual.get(key) != value }) {
+            throw SettingsNotConfirmed()
+        }
+        return saved
+    }
+
+    internal suspend fun updateSettings(previous: ServerSettings, settings: ServerSettings): JsonObject {
         check(previous.canEditSettings)
         // Never replay stale values from the form over changes made in the web panel.
         // Gson omits nulls, so a field missing on an older server cannot be introduced.
@@ -306,9 +319,11 @@ class CrabApi(baseUrl: String, private val login: ServerLogin? = null) {
             if (!previous.admin && key !in LAN_SETTINGS) continue
             patch.add(key, value)
         }
-        if (patch.size() == 0) return
-        val body = json("action" to "set", "sets" to patch)
-        request("settings", body) { Unit }
+        if (patch.size() > 0) {
+            val body = json("action" to "set", "sets" to patch)
+            request("settings", body) { Unit }
+        }
+        return patch
     }
 
     suspend fun search(query: String, torznab: Boolean): List<SearchResult> {

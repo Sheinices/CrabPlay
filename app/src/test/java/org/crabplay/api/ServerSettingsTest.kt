@@ -187,6 +187,31 @@ class ServerSettingsTest {
     }
 
     @Test
+    fun saveRequiresConfirmationOfOnlyTheFieldsChangedByThisClient() = runBlocking {
+        MockWebServer().use { server ->
+            val api = CrabApi(server.url("/").toString())
+            val version = """{"version":"0.4.5","admin":true}"""
+            val previous = gson.fromJson(adminFields(false), ServerSettings::class.java)
+            val next = previous.copy(smartStart = true)
+
+            server.enqueue(MockResponse())
+            server.enqueue(MockResponse().setBody(adminFields(false)))
+            server.enqueue(MockResponse().setBody(version))
+            assertThrows(SettingsNotConfirmed::class.java) {
+                runBlocking { api.saveAndReadSettings(previous, next) }
+            }
+
+            // A concurrent edit from the web panel should survive saving Smart start.
+            val actual = next.copy(preloadCache = 25)
+            server.enqueue(MockResponse())
+            server.enqueue(MockResponse().setBody(gson.toJson(actual)))
+            server.enqueue(MockResponse().setBody(version))
+            assertEquals(actual, api.saveAndReadSettings(previous, next))
+            assertEquals(6, server.requestCount)
+        }
+    }
+
+    @Test
     fun olderAdminServersDoNotReceiveNewFieldsOrNoOpWrites() = runBlocking {
         MockWebServer().use { server ->
             val api = CrabApi(server.url("/").toString())

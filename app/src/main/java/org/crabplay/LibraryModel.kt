@@ -23,6 +23,7 @@ import org.crabplay.api.ApiException
 import org.crabplay.api.CrabApi
 import org.crabplay.api.ServerLogin
 import org.crabplay.api.ServerSettings
+import org.crabplay.api.SettingsNotConfirmed
 import org.crabplay.api.Torrent
 import org.crabplay.server.Accounts
 import org.crabplay.server.CrabService
@@ -570,7 +571,10 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun perform(action: suspend CrabApi.() -> Unit) {
+    private fun perform(
+        onSuccess: () -> Unit = {},
+        action: suspend CrabApi.() -> Unit,
+    ) {
         val client = api ?: return
         if (busy || connecting) return
         busy = true
@@ -584,14 +588,17 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             } catch (error: Exception) {
                 message = when (error) {
                     is ApiException -> error.explanation()
+                    is SettingsNotConfirmed -> R.string.options_not_confirmed
                     is IllegalArgumentException -> R.string.invalid_input
                     is SecurityException -> R.string.file_error
                     is IOException -> R.string.request_failed
                     else -> R.string.operation_failed
                 }
+                return@launch
             } finally {
                 busy = false
             }
+            if (api === client) onSuccess()
         }
     }
 
@@ -638,11 +645,12 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         message = R.string.options_refreshed
     }
 
-    fun saveSettings(value: ServerSettings) = perform {
-        val previous = this@LibraryModel.settings ?: return@perform
-        updateSettings(previous, value)
-        this@LibraryModel.settings = settings()
-        message = R.string.settings_saved
+    fun saveSettings(value: ServerSettings, onSaved: () -> Unit = {}) {
+        val previous = settings ?: return
+        perform(onSuccess = onSaved) {
+            this@LibraryModel.settings = saveAndReadSettings(previous, value)
+            message = R.string.settings_saved
+        }
     }
 
     fun updateIndex() = perform {

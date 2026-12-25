@@ -106,7 +106,11 @@ internal fun LoginFields(draft: LoginDraft, editable: Boolean) {
 }
 
 @Composable
-internal fun LocalOptions(model: LibraryModel, editable: Boolean) {
+internal fun LocalOptions(
+    model: LibraryModel,
+    editable: Boolean,
+    beforeLeaving: (() -> Unit) -> Unit,
+) {
     if (!model.localInstalled) {
         SurfaceGroup(padding = 16.dp, spacing = 12.dp) {
             InlineBanner(text = stringResource(R.string.server_removed))
@@ -134,7 +138,9 @@ internal fun LocalOptions(model: LibraryModel, editable: Boolean) {
         Caption(stringResource(R.string.local_hint))
         Action(
             label = stringResource(label),
-            onClick = if (running) model::stopLocal else model::useLocal,
+            onClick = {
+                beforeLeaving(if (running) model::stopLocal else model::useLocal)
+            },
             modifier = Modifier.fillMaxWidth(),
             primary = !running,
             danger = running,
@@ -243,13 +249,15 @@ internal fun LocalOptions(model: LibraryModel, editable: Boolean) {
             Action(
                 label = stringResource(if (running) R.string.apply_restart else R.string.save),
                 onClick = {
-                    model.configureLocal(
-                        dav = dav,
-                        allowPrisma = prisma,
-                        port = port,
-                        login = draft.login(),
-                        reuse = draft.reuse,
-                    )
+                    beforeLeaving {
+                        model.configureLocal(
+                            dav = dav,
+                            allowPrisma = prisma,
+                            port = port,
+                            login = draft.login(),
+                            reuse = draft.reuse,
+                        )
+                    }
                 },
                 modifier = Modifier.fillMaxWidth(),
                 primary = true,
@@ -262,7 +270,9 @@ internal fun LocalOptions(model: LibraryModel, editable: Boolean) {
         SettingRow(
             label = stringResource(R.string.components),
             subtitle = stringResource(R.string.updates_subtitle),
-            onClick = { model.navigate(Page.Updates) },
+            onClick = {
+                beforeLeaving { model.navigate(Page.Updates) }
+            },
             icon = { Icon(Icons.Default.Refresh, null, Modifier.size(20.dp)) },
         )
     }

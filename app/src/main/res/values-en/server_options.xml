@@ -6,6 +6,7 @@
     <string name="options_smart_start">Smart start</string>
     <string name="options_smart_on">Smart start on</string>
     <string name="options_smart_off">Smart start off</string>
+    <string name="options_smart_pending">Smart start (unsaved)</string>
     <string name="options_smart_hint">The server waits up to 10 seconds for video preload. If a read stalls for a second, the player may receive unverified blocks. This can cause playback glitches. A failed check disables early reads for this torrent.</string>
     <string name="options_smart_admin">Only administrators can change Smart start and Fast reads.</string>
     <string name="options_smart_upgrade">Update CrabServer to 0.4.4 or later to use Smart start.</string>
@@ -43,6 +44,11 @@
 
     <string name="options_restart">Saving these changes may interrupt playback on connected devices.</string>
     <string name="options_save">Save server settings</string>
+    <string name="options_unsaved">Unsaved changes</string>
+    <string name="options_unsaved_tv">Unsaved changes. Press → on the remote, then OK.</string>
+    <string name="options_unsaved_message">Save server settings before leaving this section?</string>
+    <string name="options_discard">Discard changes</string>
+    <string name="options_not_confirmed">The server did not confirm your changes. Check the settings and try saving again.</string>
     <string name="options_refresh">Reload settings from server</string>
     <string name="options_refreshed">Settings loaded from server</string>
     <string name="options_current_value">Current value — %1$s</string>

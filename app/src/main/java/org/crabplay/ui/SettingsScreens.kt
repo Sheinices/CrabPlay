@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
@@ -94,46 +95,119 @@ import org.crabplay.updates.UpdatesContent
 import java.io.IOException
 
 @Composable
-fun ServerScreen(model: LibraryModel) {
+internal fun ServerScreen(model: LibraryModel, form: ServerForm?) {
     val local = model.remote.isEmpty()
     val client = model.api
     val busy = model.busy || model.connecting
     var showLocal by rememberSaveable(local) { mutableStateOf(local) }
     var address by rememberSaveable(model.lastRemote, client) { mutableStateOf(model.lastRemote) }
+    val active = local == showLocal && (local || address.trim() == model.remote)
+    val pending = form?.takeIf { active && it.changed }
+    val isTv = LocalIsTv.current
+    val optionsFocus = remember { FocusRequester() }
+    val saveFocus = remember { FocusRequester() }
+    var optionsFocused by remember { mutableStateOf(false) }
+    var savingFromBar by remember { mutableStateOf(false) }
 
-    Form {
-        ConnectionStatus(model)
-        SegmentedRow(
-            labels = listOf(stringResource(R.string.local), stringResource(R.string.remote)),
-            selectedIndex = if (showLocal) 0 else 1,
-            onSelect = { showLocal = it == 0 },
-            enabled = !busy,
-            initialFocus = LocalPageInitialFocus.current,
-        )
-        val active = local == showLocal && (local || address.trim() == model.remote)
-        if (active && client != null) {
-            val options = model.settings
-            if (model.connectionError != 0 || options == null) {
-                if (!busy) {
-                    Action(stringResource(R.string.retry), model::reconnect, Modifier.fillMaxWidth(), primary = true)
-                }
-            } else {
-                key(client.baseUrl, options.admin, options.smartStart != null) {
-                    ServerOptions(
-                        settings = options,
-                        local = local,
-                        busy = busy,
-                        onApply = model::saveSettings,
-                        onRefresh = model::refreshSettings,
-                        onUpdateIndex = model::updateIndex,
-                    )
-                }
+    fun beforeLeaving(action: () -> Unit) {
+        if (pending == null) {
+            action()
+        } else {
+            pending.leave(action)
+        }
+    }
+
+    LaunchedEffect(pending) {
+        if (pending != null) {
+            when (model.message) {
+                R.string.settings_saved, R.string.options_refreshed -> model.message = 0
+            }
+        } else if (model.message == R.string.options_not_confirmed) {
+            model.message = 0
+        }
+    }
+
+    // The switches cannot receive focus until the save finishes and Compose enables them again.
+    LaunchedEffect(savingFromBar, busy) {
+        if (savingFromBar && !busy) {
+            savingFromBar = false
+            if (pending != null) {
+                saveFocus.tryFocus()
+            } else if (active && form != null && !optionsFocus.restoreFocusedChild()) {
+                optionsFocus.tryFocus()
             }
         }
-        if (showLocal) {
-            LocalOptions(model, !busy)
-        } else {
-            RemoteConnection(model, address, !busy) { address = it }
+    }
+
+    val optionsModifier = if (isTv) {
+        Modifier
+            .focusRequester(optionsFocus)
+            .onFocusChanged { optionsFocused = it.hasFocus }
+            .onPreviewKeyEvent { event ->
+                val right = event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight
+                if (right && pending?.valid == true && !busy) {
+                    optionsFocus.saveFocusedChild()
+                    saveFocus.tryFocus()
+                } else {
+                    false
+                }
+            }
+            .focusGroup()
+    } else {
+        Modifier
+    }
+
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Form(Modifier.weight(1f)) {
+            ConnectionStatus(model)
+            SegmentedRow(
+                labels = listOf(stringResource(R.string.local), stringResource(R.string.remote)),
+                selectedIndex = if (showLocal) 0 else 1,
+                onSelect = { index ->
+                    val target = index == 0
+                    if (target != showLocal) {
+                        beforeLeaving { showLocal = target }
+                    }
+                },
+                enabled = !busy,
+                initialFocus = LocalPageInitialFocus.current,
+            )
+            if (active && client != null) {
+                if (form != null) {
+                    key(client.baseUrl, form.settings.admin, form.settings.smartStart != null) {
+                        ServerOptions(
+                            form = form,
+                            local = local,
+                            busy = busy,
+                            onRefresh = model::refreshSettings,
+                            onUpdateIndex = model::updateIndex,
+                            modifier = optionsModifier,
+                        )
+                    }
+                } else if (!busy) {
+                    Action(stringResource(R.string.retry), model::reconnect, Modifier.fillMaxWidth(), primary = true)
+                }
+            }
+            if (showLocal) {
+                LocalOptions(model, !busy, ::beforeLeaving)
+            } else {
+                RemoteConnection(model, address, !busy && pending == null) { address = it }
+            }
+        }
+        if (pending != null) {
+            ServerSaveBar(
+                form = pending,
+                busy = busy,
+                showShortcut = isTv && optionsFocused,
+                saveFocus = saveFocus,
+                optionsFocus = optionsFocus,
+                onSave = {
+                    val leave = pending.pendingExit
+                    pending.dismissPrompt()
+                    savingFromBar = isTv && leave == null
+                    model.saveSettings(pending.draft, leave ?: {})
+                },
+            )
         }
     }
 }

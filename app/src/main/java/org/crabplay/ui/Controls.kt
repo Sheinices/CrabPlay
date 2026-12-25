@@ -917,12 +917,12 @@ fun Caption(
 }
 
 @Composable
-fun Form(content: @Composable ColumnScope.() -> Unit) {
+fun Form(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val isTv = LocalIsTv.current
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     Column(
-        Modifier
+        modifier
             .widthIn(max = if (isTv) 760.dp else 680.dp)
             .fillMaxWidth()
             .focusProperties {

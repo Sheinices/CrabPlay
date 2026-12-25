@@ -121,6 +121,16 @@ fun CrabPlay(model: LibraryModel) {
     val owner = LocalLifecycleOwner.current
     val page = model.page
     val client = model.api
+    val serverForm = if (page == Page.Server && client != null && model.connectionError == 0) {
+        model.settings?.let { settings ->
+            key(client.baseUrl, settings.admin, settings.smartStart != null) {
+                rememberServerForm(settings)
+            }
+        }
+    } else {
+        null
+    }
+
     val hash = model.selected?.hash
     val isTv = LocalConfiguration.current.uiMode and Configuration.UI_MODE_TYPE_MASK ==
         Configuration.UI_MODE_TYPE_TELEVISION
@@ -152,6 +162,22 @@ fun CrabPlay(model: LibraryModel) {
     var settingsSection by rememberSaveable { mutableStateOf(SettingsSection.Playback) }
     var railHasFocus by remember { mutableStateOf(false) }
     var railPinnedOpen by remember { mutableStateOf(false) }
+
+    fun navigate(destination: Page) {
+        if (model.busy) return
+
+        fun openPage() {
+            returnToPrefs = false
+            contentFocusTrigger++
+            model.navigate(destination)
+        }
+
+        if (serverForm != null && destination != page) {
+            serverForm.leave(::openPage)
+        } else {
+            openPage()
+        }
+    }
 
     val requestExit: () -> Unit = {
         if (model.remote.isEmpty() && client != null) {
@@ -193,11 +219,7 @@ fun CrabPlay(model: LibraryModel) {
                     contentFocusTrigger++
                     model.navigate(Page.Preferences)
                 }
-                page != Page.Library -> {
-                    returnToPrefs = false
-                    contentFocusTrigger++
-                    model.navigate(Page.Library)
-                }
+                page != Page.Library -> navigate(Page.Library)
                 else -> {
                     searching = false
                     model.clearFilters()
@@ -337,7 +359,7 @@ fun CrabPlay(model: LibraryModel) {
                                     }
                                     Page.Add, Page.Edit -> ImportScreen(model, pickFile)
                                     Page.Categories -> Categories(model)
-                                    Page.Server -> ServerScreen(model)
+                                    Page.Server -> ServerScreen(model, serverForm)
                                     Page.Preferences -> Preferences(
                                         model = model,
                                         section = settingsSection,
@@ -422,11 +444,9 @@ fun CrabPlay(model: LibraryModel) {
                             modifier = Modifier.align(Alignment.CenterStart),
                         ) { destination ->
                             railPinnedOpen = false
-                            returnToPrefs = false
                             searching = false
-                            contentFocusTrigger++
                             val samePage = destination == page
-                            model.navigate(destination)
+                            navigate(destination)
                             if (samePage) {
                                 if (!pageContentFocus.tryFocus()) {
                                     pageInitialFocus.tryFocus()
@@ -446,10 +466,7 @@ fun CrabPlay(model: LibraryModel) {
                         if (isPhonePrimary) {
                             PhoneBottomBar(
                                 model = model,
-                                onSelect = { destination ->
-                                    returnToPrefs = false
-                                    model.navigate(destination)
-                                },
+                                onSelect = ::navigate,
                             )
                         }
                     }

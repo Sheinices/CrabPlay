@@ -28,7 +28,6 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,59 +52,18 @@ import org.crabplay.api.VideoPreload
 import java.text.NumberFormat
 
 @Composable
-fun ServerOptions(
-    settings: ServerSettings,
+internal fun ServerOptions(
+    form: ServerForm,
     local: Boolean,
     busy: Boolean,
-    onApply: (ServerSettings) -> Unit,
     onRefresh: () -> Unit,
     onUpdateIndex: () -> Unit,
-) {
+    modifier: Modifier = Modifier,
+) = with(form) {
     val editable = !busy && settings.canEditSettings
     val memoryLimit = settings.memoryMiB ?: if (local) 64 else null
-    var options by rememberOption(settings, settings)
-    val cache = rememberNumber(settings, ServerNumber.Cache, settings.cacheSize)
-    val preload = rememberNumber(settings, ServerNumber.Preload, settings.preloadCache)
-    val ahead = rememberNumber(settings, ServerNumber.ReadAhead, settings.readAhead)
-    val peers = rememberNumber(settings, ServerNumber.Connections, settings.connectionsLimit)
-    val timeout = rememberNumber(settings, ServerNumber.Timeout, settings.disconnectTimeout)
-    val down = rememberNumber(settings, ServerNumber.Rate, settings.downloadRateLimit)
-    val up = rememberNumber(settings, ServerNumber.Rate, settings.uploadRateLimit)
-    val port = rememberNumber(settings, ServerNumber.Port, settings.peersListenPort)
 
-    val sharing = options.disableUpload == false
-    val cacheError = cache.invalid || ahead.invalid
-    val rateError = peers.invalid || timeout.invalid || down.invalid || (sharing && up.invalid)
-    val networkError = options.invalidTransport || (settings.editablePeerPort && port.invalid)
-    val valid = !preload.invalid && !cacheError && !rateError && !networkError
-
-    // Recover server capabilities from the live response after Android restores form state.
-    val draft = options.copy(
-        cacheSize = cache.parsed ?: settings.cacheSize,
-        preloadCache = preload.parsed?.toInt(),
-        readAhead = ahead.parsed?.toInt(),
-        connectionsLimit = peers.parsed?.toInt() ?: settings.connectionsLimit,
-        disconnectTimeout = timeout.parsed?.toInt(),
-        downloadRateLimit = down.parsed,
-        uploadRateLimit = if (sharing) up.parsed else settings.uploadRateLimit,
-        peersListenPort = if (settings.editablePeerPort) port.parsed?.toInt() else settings.peersListenPort,
-        hasTorznabSources = settings.hasTorznabSources,
-        readOnly = settings.readOnly,
-        role = settings.role,
-        offline = settings.offline,
-        memoryMiB = settings.memoryMiB,
-        fixedPeerPort = settings.fixedPeerPort,
-        tcpOnly = settings.tcpOnly,
-    )
-    val playbackOnly = valid && draft != settings && settings.copy(
-        smartStart = draft.smartStart,
-        responsiveMode = draft.responsiveMode,
-        adaptivePreload = draft.adaptivePreload,
-        preloadCache = draft.preloadCache,
-        trackTimecode = draft.trackTimecode,
-    ) == draft
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when {
             settings.readOnly -> InlineBanner(text = stringResource(R.string.options_read_only))
             settings.settingsRestricted -> InlineBanner(text = stringResource(R.string.options_admin_only))
@@ -118,6 +76,7 @@ fun ServerOptions(
             val limits = if (cache.invalid) null else draft.videoPreload(memoryLimit)
             val playbackSummary = buildList {
                 when {
+                    smartStartChanged -> add(stringResource(R.string.options_smart_pending))
                     options.responsiveMode == true -> add(stringResource(R.string.advanced_responsive))
                     options.smartStart == true -> add(stringResource(R.string.options_smart_on))
                     options.smartStart == false -> add(stringResource(R.string.options_smart_off))
@@ -127,12 +86,14 @@ fun ServerOptions(
                 }
             }.joinToString(if (LocalWide.current) "  ·  " else "\n")
             OptionGroup(R.string.playback, preload.invalid, summary = playbackSummary) {
-                PlaybackOptions(options, preload, limits, editable) { options = it }
+                PlaybackOptions(
+                    options = options,
+                    smartStartChanged = smartStartChanged,
+                    preload = preload,
+                    limits = limits,
+                    editable = editable,
+                ) { options = it }
             }
-        }
-        // Keep Save within reach of the remote after changing only playback options.
-        if (playbackOnly) {
-            SaveServerSettings(settings, draft, valid, busy, onApply)
         }
 
         val cacheSummary = buildList {
@@ -228,45 +189,21 @@ fun ServerOptions(
             }
         }
 
-        if (!settings.canEditSettings || (valid && draft == settings)) {
+        if (!changed) {
             Action(
                 label = stringResource(R.string.options_refresh),
                 onClick = onRefresh,
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !busy,
             )
-        } else if (!playbackOnly) {
-            SaveServerSettings(settings, draft, valid, busy, onApply)
         }
     }
 }
 
 @Composable
-private fun SaveServerSettings(
-    settings: ServerSettings,
-    draft: ServerSettings,
-    valid: Boolean,
-    busy: Boolean,
-    onApply: (ServerSettings) -> Unit,
-) {
-    if (!settings.canEditSettings) return
-    if (!valid) {
-        InlineBanner(text = stringResource(R.string.advanced_invalid), error = true)
-    } else if (draft.resetsStreams(settings)) {
-        InlineBanner(text = stringResource(R.string.options_restart))
-    }
-    Action(
-        label = stringResource(R.string.options_save),
-        onClick = { onApply(draft) },
-        modifier = Modifier.fillMaxWidth(),
-        primary = true,
-        enabled = !busy && valid && draft != settings,
-    )
-}
-
-@Composable
 private fun PlaybackOptions(
     options: ServerSettings,
+    smartStartChanged: Boolean,
     preload: NumberField,
     limits: VideoPreload?,
     editable: Boolean,
@@ -276,7 +213,8 @@ private fun PlaybackOptions(
         !options.admin -> Caption(stringResource(R.string.options_smart_admin))
         options.smartStart == null -> Caption(stringResource(R.string.options_smart_upgrade))
         else -> {
-            ToggleOption(R.string.options_smart_start, options.smartStart, editable) {
+            val label = if (smartStartChanged) R.string.options_smart_pending else R.string.options_smart_start
+            ToggleOption(label, options.smartStart, editable) {
                 update(options.copy(smartStart = it))
             }
             Caption(stringResource(R.string.options_smart_hint))
@@ -579,31 +517,6 @@ private fun OptionGroup(
             }
         }
     }
-}
-
-@Composable
-private fun <T : Any> rememberOption(settings: ServerSettings, initial: T) =
-    rememberSaveable(settings) { mutableStateOf(initial) }
-
-private class NumberField(
-    val type: ServerNumber,
-    val present: Boolean,
-    state: MutableState<String>,
-) {
-    var text by state
-    val parsed = if (present) type.parse(text) else null
-    val invalid = present && parsed == null
-}
-
-@Composable
-private fun rememberNumber(settings: ServerSettings, type: ServerNumber, value: Number?): NumberField {
-    val text = when {
-        value == null -> ""
-        type != ServerNumber.Cache -> value.toString()
-        value.toLong() % MIB == 0L -> (value.toLong() / MIB).toString()
-        else -> (value.toDouble() / MIB).toString()
-    }
-    return NumberField(type, value != null, rememberOption(settings, text))
 }
 
 @Composable
