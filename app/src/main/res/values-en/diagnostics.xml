@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="diagnostics_connection">CrabServer connection</string>
+    <string name="diagnostics_server">Server load</string>
+    <string name="diagnostics_disk">Disk cache</string>
+    <string name="diagnostics_ram">Memory cache</string>
+    <string name="diagnostics_cache_value">%1$.1f MiB</string>
+    <string name="diagnostics_readers">Active readers</string>
+    <string name="diagnostics_reserved">Cache reservations use %1$.1f of %2$d MiB of RAM</string>
     <string name="diagnostics_speed">Download speed</string>
     <string name="diagnostics_speed_value">%1$.1f Mbps</string>
     <string name="diagnostics_ping">HTTP ping</string>

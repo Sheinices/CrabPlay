@@ -107,15 +107,9 @@ fun ServerScreen(model: LibraryModel) {
             labels = listOf(stringResource(R.string.local), stringResource(R.string.remote)),
             selectedIndex = if (showLocal) 0 else 1,
             onSelect = { showLocal = it == 0 },
-            modifier = LocalPageInitialFocus.current?.let { Modifier.focusRequester(it) } ?: Modifier,
             enabled = !busy,
+            initialFocus = LocalPageInitialFocus.current,
         )
-        if (showLocal) {
-            LocalOptions(model, !busy)
-        } else {
-            RemoteConnection(model, address, !busy) { address = it }
-        }
-
         val active = local == showLocal && (local || address.trim() == model.remote)
         if (active && client != null) {
             val options = model.settings
@@ -124,16 +118,22 @@ fun ServerScreen(model: LibraryModel) {
                     Action(stringResource(R.string.retry), model::reconnect, Modifier.fillMaxWidth(), primary = true)
                 }
             } else {
-                key(client.baseUrl) {
+                key(client.baseUrl, options.admin, options.smartStart != null) {
                     ServerOptions(
                         settings = options,
                         local = local,
                         busy = busy,
                         onApply = model::saveSettings,
+                        onRefresh = model::refreshSettings,
                         onUpdateIndex = model::updateIndex,
                     )
                 }
             }
+        }
+        if (showLocal) {
+            LocalOptions(model, !busy)
+        } else {
+            RemoteConnection(model, address, !busy) { address = it }
         }
     }
 }

@@ -2,11 +2,37 @@ package org.crabplay.api
 
 import com.google.gson.Gson
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import com.google.gson.stream.JsonToken
 import java.io.IOException
 import java.io.Reader
 
 private fun JsonObject.text(key: String) = get(key)?.takeUnless { it.isJsonNull }?.asString
+
+// Accept only CrabServer's known capacity errors. Discard arbitrary proxy responses.
+internal enum class ServerLimit(private val reason: String) {
+    Memory("memory cache budget exhausted"),
+    Readers("server reader limit reached"),
+    TorrentReaders("all torrent readers are in use"),
+    ActiveTorrents("too many active torrents"),
+    Metadata("active metainfo budget exhausted");
+
+    companion object {
+        const val MAX_BYTES = 512
+
+        fun fromResponse(bytes: ByteArray?): ServerLimit? {
+            if (bytes == null || bytes.size !in 1..MAX_BYTES) return null
+            val error = try {
+                val value = JsonParser.parseString(bytes.decodeToString()).asJsonObject.get("error")
+                if (value == null || !value.isJsonPrimitive || !value.asJsonPrimitive.isString) return null
+                value.asString
+            } catch (_: RuntimeException) {
+                return null
+            }
+            return entries.firstOrNull { it.reason == error }
+        }
+    }
+}
 
 internal fun JsonObject.toTorrent(): Torrent {
     val hash = text("hash")

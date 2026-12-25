@@ -20,12 +20,15 @@ import okhttp3.Response
 import okhttp3.ResponseBody
 import okio.buffer
 import okio.source
+import org.crabplay.isNewerVersion
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resumeWithException
 
-class ApiException(val code: Int) : IOException("CrabServer · HTTP $code")
+class ApiException(val code: Int, response: ByteArray? = null) : IOException("CrabServer · HTTP $code") {
+    internal val limit = if (code == 503) ServerLimit.fromResponse(response) else null
+}
 
 private const val MAX_TORRENT_BYTES = 8L * 1024 * 1024
 private val INFO_HASH = Regex("([a-fA-F0-9]{40}|[a-zA-Z2-7]{32})")
@@ -243,30 +246,67 @@ class CrabApi(baseUrl: String, private val login: ServerLogin? = null) {
         }
 
         // Non-admin clients learn which indexes are enabled from /version.
-        return request("version") { body ->
+        val (version, visible) = request("version") { body ->
             val info = gson.fromJson(body.charStream(), JsonObject::class.java)
-            val torznab = settings.enableTorznabSearch ?: info.get("torznab")?.asBoolean
-            val remoteSource = settings.disableUpload == null && torznab == true
-            settings.copy(
-                enableRutorSearch = settings.enableRutorSearch ?: info.get("rutor")?.asBoolean,
+            fun field(name: String) = info.get(name)?.takeUnless { it.isJsonNull }
+
+            val account = settings.copy(role = field("role")?.asString)
+            // Authenticated users and viewers can read settings but only an
+            // anonymous LAN client can change the limited set without admin rights.
+            val admin = account.admin && !account.settingsRestricted && field("admin")?.asBoolean != false
+            val torznab = settings.enableTorznabSearch ?: field("torznab")?.asBoolean
+            val remoteSource = !admin && torznab == true
+            field("version")?.asString to account.copy(
+                disableUpload = settings.disableUpload.takeIf { admin },
+                smartStart = settings.smartStart.takeIf { admin },
+                responsiveMode = settings.responsiveMode.takeIf { admin },
+                enableRutorSearch = settings.enableRutorSearch ?: field("rutor")?.asBoolean,
                 enableTorznabSearch = torznab,
                 hasTorznabSources = settings.hasTorznabSources || remoteSource,
-                readOnly = info.get("read_only")?.asBoolean ?: false,
-                offline = info.get("offline")?.asBoolean ?: false,
-                memoryMiB = info.get("memory_mib")?.asInt,
-                fixedPeerPort = info.get("fixed_peer_port")?.takeUnless { it.isJsonNull }?.asInt,
-                tcpOnly = info.get("tcp_only")?.asBoolean ?: false,
+                readOnly = field("read_only")?.asBoolean ?: false,
+                offline = field("offline")?.asBoolean ?: false,
+                memoryMiB = field("memory_mib")?.asInt?.takeIf { it > 0 },
+                fixedPeerPort = field("fixed_peer_port")?.asInt,
+                tcpOnly = field("tcp_only")?.asBoolean ?: false,
             )
+        }
+
+        // After a downgrade, /settings can echo unknown fields left in the database.
+        // Only probe conflicting reports. A development build can have an older version
+        // number and still include SmartStart in its built-in defaults.
+        if (visible.smartStart != null && version != null && isNewerVersion(version, "0.4.4")) {
+            if (!hasSmartStartDefault()) return visible.copy(smartStart = null)
+        }
+        return visible
+    }
+
+    private suspend fun hasSmartStartDefault(): Boolean {
+        return try {
+            request("settings", command("defaults")) { body ->
+                val value = gson.fromJson(body.charStream(), JsonObject::class.java).get("SmartStart")
+                value != null && value.isJsonPrimitive && value.asJsonPrimitive.isBoolean
+            }
+        } catch (_: IOException) {
+            false
         }
     }
 
-    suspend fun updateSettings(settings: ServerSettings) {
-        // Only send settings exposed by CrabPlay. Gson omits absent administrator fields.
-        val patch = if (settings.disableUpload == null) {
-            settings.copy(enableRutorSearch = null, enableTorznabSearch = null)
-        } else {
-            settings
+    internal suspend fun serverLoad(): ServerLoad? = request("version") { body ->
+        gson.fromJson(body.charStream(), JsonObject::class.java).serverLoad()
+    }
+
+    suspend fun updateSettings(previous: ServerSettings, settings: ServerSettings) {
+        check(previous.canEditSettings)
+        // Never replay stale values from the form over changes made in the web panel.
+        // Gson omits nulls, so a field missing on an older server cannot be introduced.
+        val original = gson.toJsonTree(previous).asJsonObject
+        val patch = JsonObject()
+        for ((key, value) in gson.toJsonTree(settings).asJsonObject.entrySet()) {
+            if (!original.has(key) || original.get(key) == value) continue
+            if (!previous.admin && key !in LAN_SETTINGS) continue
+            patch.add(key, value)
         }
+        if (patch.size() == 0) return
         val body = json("action" to "set", "sets" to patch)
         request("settings", body) { Unit }
     }
@@ -350,7 +390,16 @@ class CrabApi(baseUrl: String, private val login: ServerLogin? = null) {
 
     private fun <T> Response.parse(decode: (ResponseBody) -> T): T {
         if (!isSuccessful) {
-            throw ApiException(code)
+            val details = if (code == 503) {
+                try {
+                    peekBody(ServerLimit.MAX_BYTES + 1L).bytes()
+                } catch (_: IOException) {
+                    null
+                }
+            } else {
+                null
+            }
+            throw ApiException(code, details)
         }
         return try {
             decode(body ?: throw IOException("Пустой ответ CrabServer"))
@@ -360,6 +409,14 @@ class CrabApi(baseUrl: String, private val login: ServerLogin? = null) {
     }
 
     companion object {
+        // Mirrors mask_admin_fields in CrabServer. Search flags from /version
+        // are for display only and never belong in an anonymous LAN update.
+        private val LAN_SETTINGS = setOf(
+            "CacheSize", "ReaderReadAHead", "PreloadCache", "AdaptivePreload", "UseDisk",
+            "TorrentDisconnectTimeout", "EnableIPv6", "DisableTCP", "DisableUTP",
+            "DisableDHT", "DisablePEX", "DownloadRateLimit", "ConnectionsLimit",
+            "EnableLPD", "LPDIPv6", "TrackTimecode", "MergeAllM3U", "ShowFSActiveTorr",
+        )
         private val gson = GsonBuilder().setStrictness(Strictness.STRICT).create()
         private val client = OkHttpClient.Builder()
             .connectTimeout(6, TimeUnit.SECONDS)

@@ -8,6 +8,7 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -106,14 +107,18 @@ class ServerSettingsTest {
             assertNull(settings.forceEncrypt)
             assertNull(settings.trackTimecode)
             assertEquals(true, settings.adaptivePreload)
-            api.updateSettings(settings.copy(readAhead = 70, adaptivePreload = false))
+            val edited = settings.copy(
+                readAhead = 70,
+                adaptivePreload = false,
+                smartStart = true,
+                enableTorznabSearch = false,
+            )
+            api.updateSettings(settings, edited)
 
             assertEquals("/settings", server.takeRequest().path)
             assertEquals("/version", server.takeRequest().path)
             val request = JsonParser.parseString(server.takeRequest().body.readUtf8()).asJsonObject
-            val expected = JsonParser.parseString(fields).asJsonObject
-            expected.addProperty("ReaderReadAHead", 70)
-            expected.addProperty("AdaptivePreload", false)
+            val expected = JsonParser.parseString("""{"ReaderReadAHead":70,"AdaptivePreload":false}""")
             assertEquals(expected, request.getAsJsonObject("sets"))
         }
     }
@@ -127,6 +132,7 @@ class ServerSettingsTest {
                 "ConnectionsLimit":25,
                 "DisableUpload":false,
                 "RemoveCacheOnDrop":true,
+                "SmartStart":true,
                 "ResponsiveMode":false,
                 "PeersListenPort":0,
                 "DisableUPNP":true,
@@ -144,6 +150,223 @@ class ServerSettingsTest {
         }
         val settings = gson.fromJson(input, ServerSettings::class.java)
         assertTrue(settings.admin)
+        assertEquals(true, settings.smartStart)
         assertEquals(fields, gson.toJsonTree(settings))
+    }
+
+    @Test
+    fun smartStartIsIndependentOfFastReadsAndDoesNotInterruptOpenReaders() = runBlocking {
+        MockWebServer().use { server ->
+            val api = CrabApi(server.url("/").toString())
+            for (enabled in listOf(false, true)) {
+                server.enqueue(MockResponse().setBody(adminFields(enabled)))
+                server.enqueue(
+                    MockResponse().setBody("""{"version":"0.4.4","admin":true,"role":"admin","memory_mib":64}"""),
+                )
+                server.enqueue(MockResponse())
+                val settings = api.settings()
+                assertEquals(enabled, settings.smartStart)
+                assertTrue(settings.canEditSettings)
+                val next = settings.copy(smartStart = !enabled)
+                assertFalse(next.resetsStreams(settings))
+                assertTrue(next.copy(responsiveMode = true).resetsStreams(settings))
+                assertTrue(next.copy(cacheSize = 32 * MIB).resetsStreams(settings))
+                assertEquals(false, next.adaptivePreload)
+                assertEquals(false, next.responsiveMode)
+                api.updateSettings(settings, next)
+                assertEquals("/settings", server.takeRequest().path)
+                assertEquals("/version", server.takeRequest().path)
+                val request = server.takeRequest()
+                assertEquals("/settings", request.path)
+                val expected = JsonParser.parseString(
+                    """{"action":"set","sets":{"SmartStart":${!enabled}}}""",
+                )
+                assertEquals(expected, JsonParser.parseString(request.body.readUtf8()))
+            }
+        }
+    }
+
+    @Test
+    fun olderAdminServersDoNotReceiveNewFieldsOrNoOpWrites() = runBlocking {
+        MockWebServer().use { server ->
+            val api = CrabApi(server.url("/").toString())
+            server.enqueue(MockResponse().setBody(adminFields()))
+            server.enqueue(MockResponse().setBody("{}"))
+            val settings = api.settings()
+            assertTrue(settings.admin)
+            assertNull(settings.smartStart)
+            api.updateSettings(settings, settings)
+            api.updateSettings(settings, settings.copy(smartStart = true))
+            assertEquals(2, server.requestCount)
+
+            server.enqueue(MockResponse())
+            api.updateSettings(settings, settings.copy(smartStart = true, responsiveMode = true))
+            server.takeRequest()
+            server.takeRequest()
+            val request = JsonParser.parseString(server.takeRequest().body.readUtf8()).asJsonObject
+            assertEquals(JsonParser.parseString("""{"ResponsiveMode":true}"""), request.get("sets"))
+        }
+    }
+
+    @Test
+    fun downgradedServerMayEchoAnUnsupportedSmartStartFromItsDatabase() = runBlocking {
+        MockWebServer().use { server ->
+            val api = CrabApi(server.url("/").toString())
+            server.enqueue(MockResponse().setBody(adminFields(true)))
+            server.enqueue(MockResponse().setBody("""{"version":"0.4.3","admin":true}"""))
+            server.enqueue(MockResponse().setBody(adminFields()))
+            server.enqueue(MockResponse())
+
+            val settings = api.settings()
+            assertNull(settings.smartStart)
+            assertEquals(false, settings.responsiveMode)
+            api.updateSettings(settings, settings.copy(smartStart = true, preloadCache = 25))
+
+            server.takeRequest()
+            server.takeRequest()
+            val probe = server.takeRequest()
+            assertEquals("/settings", probe.path)
+            val action = JsonParser.parseString(probe.body.readUtf8()).asJsonObject.get("action")
+            assertEquals("defaults", action.asString)
+            val update = JsonParser.parseString(server.takeRequest().body.readUtf8()).asJsonObject
+            assertEquals(JsonParser.parseString("""{"PreloadCache":25}"""), update.get("sets"))
+        }
+    }
+
+    @Test
+    fun developmentBuildsCanAdvertiseSupportAndFailedProbesKeepOtherControls() = runBlocking {
+        MockWebServer().use { server ->
+            val api = CrabApi(server.url("/").toString())
+            for (supported in listOf(true, false)) {
+                server.enqueue(MockResponse().setBody(adminFields(true)))
+                server.enqueue(MockResponse().setBody("""{"version":"0.2.3","admin":true}"""))
+                val defaults = if (supported) {
+                    MockResponse().setBody(adminFields(false))
+                } else {
+                    MockResponse().setResponseCode(404)
+                }
+                server.enqueue(defaults)
+                val settings = api.settings()
+                assertEquals(if (supported) true else null, settings.smartStart)
+                assertEquals(50, settings.preloadCache)
+                assertTrue(settings.canEditSettings)
+            }
+        }
+    }
+
+    @Test
+    fun anAnonymousConnectionWithoutAdminAccessCanOnlyEditLanFields() = runBlocking {
+        MockWebServer().use { server ->
+            val api = CrabApi(server.url("/").toString())
+            server.enqueue(MockResponse().setBody(adminFields(true)))
+            server.enqueue(MockResponse().setBody("""{"admin":false,"role":null,"memory_mib":null}"""))
+            server.enqueue(MockResponse())
+            val settings = api.settings()
+            assertTrue(settings.canEditSettings)
+            assertFalse(settings.admin)
+            assertNull(settings.smartStart)
+            assertNull(settings.responsiveMode)
+            assertNull(settings.memoryMiB)
+
+            api.updateSettings(settings, settings.copy(smartStart = false, preloadCache = 25))
+            server.takeRequest()
+            server.takeRequest()
+            val request = JsonParser.parseString(server.takeRequest().body.readUtf8()).asJsonObject
+            assertEquals(JsonParser.parseString("""{"PreloadCache":25}"""), request.get("sets"))
+        }
+    }
+
+    @Test
+    fun readOnlyAndNonAdminAccountsCannotSubmitSettings() {
+        MockWebServer().use { server ->
+            val api = CrabApi(server.url("/").toString())
+            for (version in listOf(
+                """{"admin":true,"read_only":true}""",
+                """{"admin":false,"role":"user"}""",
+                """{"admin":false,"role":"viewer"}""",
+            )) {
+                server.enqueue(MockResponse().setBody(adminFields(true)))
+                server.enqueue(MockResponse().setBody(version))
+                val settings = runBlocking { api.settings() }
+                assertFalse(settings.canEditSettings)
+                if (!settings.readOnly) {
+                    assertFalse(settings.admin)
+                    assertNull(settings.smartStart)
+                    assertNull(settings.responsiveMode)
+                }
+                assertThrows(IllegalStateException::class.java) {
+                    runBlocking { api.updateSettings(settings, settings.copy(preloadCache = 10)) }
+                }
+            }
+            assertEquals(6, server.requestCount)
+        }
+    }
+
+    @Test
+    fun accountPermissionsDistinguishSettingsFromLibraryControls() = runBlocking {
+        MockWebServer().use { server ->
+            val api = CrabApi(server.url("/").toString())
+            suspend fun load(role: String, readOnly: Boolean = false): ServerSettings {
+                server.enqueue(MockResponse().setBody(adminFields(false)))
+                server.enqueue(MockResponse().setBody("""{"role":"$role","read_only":$readOnly}"""))
+                return api.settings()
+            }
+
+            val admin = load("admin")
+            assertTrue(admin.canEditSettings)
+            assertTrue(admin.canEditLibrary)
+            assertTrue(admin.canStopTorrents)
+            assertFalse(gson.toJsonTree(admin).asJsonObject.has("role"))
+
+            val user = load("user")
+            assertFalse(user.canEditSettings)
+            assertTrue(user.canEditLibrary)
+            assertTrue(user.canStopTorrents)
+
+            val viewer = load("viewer")
+            assertFalse(viewer.canEditSettings)
+            assertFalse(viewer.canEditLibrary)
+            assertFalse(viewer.canStopTorrents)
+
+            val readOnly = load("admin", readOnly = true)
+            assertFalse(readOnly.canEditSettings)
+            assertFalse(readOnly.canEditLibrary)
+            assertTrue(readOnly.canStopTorrents)
+        }
+    }
+
+    @Test
+    fun videoPreloadUsesRamBudgetAndPlayerLimitsWithoutChangingTheCache() {
+        val settings = gson.fromJson(adminFields(false), ServerSettings::class.java)
+            .copy(cacheSize = 128 * MIB, memoryMiB = 64)
+        assertEquals(VideoPreload(32 * MIB, 32 * MIB), settings.videoPreload())
+        val smart = settings.copy(smartStart = true)
+        assertEquals(VideoPreload(32 * MIB, 8 * MIB), smart.videoPreload())
+        assertEquals(smart.videoPreload(), settings.copy(adaptivePreload = true).videoPreload())
+        assertEquals(VideoPreload(64 * MIB, 8 * MIB), smart.copy(useDisk = true).videoPreload())
+        assertEquals(VideoPreload(4 * MIB, 4 * MIB), smart.copy(cacheSize = 8 * MIB).videoPreload())
+        assertEquals(VideoPreload(0, 0), smart.copy(preloadCache = 0).videoPreload())
+        assertNull(smart.copy(preloadCache = null).videoPreload())
+        assertEquals(128 * MIB, smart.cacheSize)
+    }
+
+    private fun adminFields(smartStart: Boolean? = null): String {
+        val fields = JsonParser.parseString(
+            """
+            {
+                "CacheSize":67108864,
+                "UseDisk":false,
+                "ConnectionsLimit":25,
+                "DisableUpload":false,
+                "PreloadCache":50,
+                "AdaptivePreload":false,
+                "ResponsiveMode":false
+            }
+            """.trimIndent(),
+        ).asJsonObject
+        if (smartStart != null) {
+            fields.addProperty("SmartStart", smartStart)
+        }
+        return fields.toString()
     }
 }

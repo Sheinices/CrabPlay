@@ -274,10 +274,10 @@ class CrabApiTest {
         assertEquals("get", postedJson("settings").get("action").asString)
         assertEquals("/proxy/version", takeRequest().path)
 
-        api.updateSettings(settings.copy(cacheSize = 32 * 1024 * 1024L))
+        api.updateSettings(settings, settings.copy(cacheSize = 32 * 1024 * 1024L))
         val patch = postedJson("settings").getAsJsonObject("sets")
         assertEquals(32 * 1024 * 1024L, patch.get("CacheSize").asLong)
-        assertTrue(patch.get("TrackTimecode").asBoolean)
+        assertFalse(patch.has("TrackTimecode"))
         assertFalse(patch.has("UploadRateLimit"))
         assertFalse(patch.has("DisableUpload"))
         assertFalse(patch.has("EnableTorznabSearch"))
@@ -309,10 +309,10 @@ class CrabApiTest {
         postedJson("settings")
         takeRequest()
 
-        api.updateSettings(settings.copy(enableTorznabSearch = true))
+        api.updateSettings(settings, settings.copy(enableTorznabSearch = true))
         val patch = postedJson("settings").getAsJsonObject("sets")
         assertTrue(patch.get("EnableTorznabSearch").asBoolean)
-        assertTrue(patch.get("DisableUpload").asBoolean)
+        assertFalse(patch.has("DisableUpload"))
         assertFalse(patch.has("TorznabUrls"))
         assertFalse(patch.has("memoryMiB"))
         assertFalse(patch.has("hasTorznabSources"))
@@ -348,6 +348,84 @@ class CrabApiTest {
         assertEquals("Series", local.category)
         api.updateRutor()
         assertEquals("/proxy/rutor/update", takeRequest().path)
+    }
+
+    @Test
+    fun serverLoadKeepsCacheReservationsSeparateFromDownloadedData() = runBlocking {
+        reply(
+            """
+            {
+                "memory_mib":64,
+                "cache_bytes":1048576,
+                "reserved_bytes":67108864,
+                "active_readers":3,
+                "max_readers":16,
+                "use_disk":false
+            }
+            """.trimIndent(),
+        )
+        val load = requireNotNull(api.serverLoad())
+        assertEquals("/proxy/version", takeRequest().path)
+        assertEquals(MIB, load.cacheBytes)
+        assertEquals(64 * MIB, load.reservedBytes)
+        assertEquals(64, load.memoryMiB)
+        assertEquals(3, load.readers)
+        assertEquals(16, load.maxReaders)
+        assertFalse(load.disk)
+
+        reply("""{"cache_bytes":0,"use_disk":true,"memory_mib":0,"max_readers":null}""")
+        val old = requireNotNull(api.serverLoad())
+        assertTrue(old.disk)
+        assertNull(old.memoryMiB)
+        assertNull(old.reservedBytes)
+        assertNull(old.readers)
+        assertNull(old.maxReaders)
+        reply("""{"version":"0.3.0"}""")
+        assertNull(api.serverLoad())
+    }
+
+    @Test
+    fun knownCapacityErrorsAreDistinguishedWithoutShowingTheServerResponse() {
+        val reasons = mapOf(
+            "memory cache budget exhausted" to ServerLimit.Memory,
+            "server reader limit reached" to ServerLimit.Readers,
+            "all torrent readers are in use" to ServerLimit.TorrentReaders,
+            "too many active torrents" to ServerLimit.ActiveTorrents,
+            "active metainfo budget exhausted" to ServerLimit.Metadata,
+        )
+        for ((reason, limit) in reasons) {
+            server.enqueue(
+                MockResponse().setResponseCode(503).setChunkedBody("""{"error":"$reason"}""", 7),
+            )
+            val failure = assertThrows(ApiException::class.java) {
+                runBlocking { api.preload(hash, 1) }
+            }
+            assertEquals(limit, failure.limit)
+            assertEquals("CrabServer · HTTP 503", failure.message)
+        }
+    }
+
+    @Test
+    fun invalidUnknownOrOversizedResponsesKeepTheGenericError() {
+        val known = """{"error":"server reader limit reached"}"""
+        val responses = listOf(
+            "<html>proxy failure</html>",
+            """{"error":"untrusted text"}""",
+            """{"error":{}}""",
+            """{"error":["server reader limit reached"]}""",
+            """{"error":null}""",
+            known + " ".repeat(ServerLimit.MAX_BYTES),
+        )
+        for (body in responses) {
+            server.enqueue(MockResponse().setResponseCode(503).setBody(body))
+            val failure = assertThrows(ApiException::class.java) {
+                runBlocking { api.list() }
+            }
+            assertEquals(503, failure.code)
+            assertNull(failure.limit)
+            assertEquals("CrabServer · HTTP 503", failure.message)
+        }
+        assertNull(ApiException(403, known.encodeToByteArray()).limit)
     }
 
     @Test

@@ -64,6 +64,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -89,7 +90,9 @@ import okhttp3.OkHttpClient
 import org.crabplay.PlaybackArtwork
 import org.crabplay.R
 import org.crabplay.api.CrabApi
+import org.crabplay.api.ServerLimit
 import org.crabplay.api.TorrentFile
+import org.crabplay.capacityMessage
 import org.crabplay.diagnostics.PlaybackMeter
 import org.crabplay.player.disc.DiscResolver
 import org.crabplay.player.disc.DiscTitle
@@ -1419,8 +1422,18 @@ class PlayerActivity : ComponentActivity(), Player.Listener {
 
         val messageRes = when (error.errorCode) {
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
-            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> R.string.player_error_network
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> R.string.player_error_network
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> {
+                val http = generateSequence<Throwable>(error) { it.cause }
+                    .take(8)
+                    .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+                    .firstOrNull()
+                when (http?.responseCode) {
+                    401, 403 -> R.string.access_denied
+                    503 -> capacityMessage(ServerLimit.fromResponse(http.responseBody))
+                    else -> R.string.player_error_network
+                }
+            }
             else -> if (isFormatError) R.string.player_error_format else R.string.player_error_generic
         }
 

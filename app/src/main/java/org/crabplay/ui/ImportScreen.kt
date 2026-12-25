@@ -85,7 +85,7 @@ fun ImportScreen(model: LibraryModel, pickFile: () -> Unit) {
     val editing = model.page == Page.Edit
     val api = model.api
     val settings = model.settings
-    val readOnly = settings?.readOnly == true
+    val readOnly = settings?.canEditLibrary == false
     val enabled = !readOnly && !model.busy
     val ready = api != null && !model.connecting && enabled
     val canSubmit = if (editing) {

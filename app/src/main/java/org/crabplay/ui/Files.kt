@@ -46,7 +46,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -86,7 +85,6 @@ import org.crabplay.Page
 import org.crabplay.R
 import org.crabplay.api.Torrent
 import org.crabplay.api.TorrentFile
-import org.crabplay.player.PlaybackHistory
 import org.crabplay.player.PlaybackProgress
 import org.crabplay.player.PlayTarget
 import org.crabplay.player.episodeLabel
@@ -101,7 +99,7 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean, selectionId: Int = 
     val context = LocalContext.current
     val client = model.api ?: return
     val player = LocalPlayer.current
-    var cleared by remember { mutableIntStateOf(0) }
+    var cleared by remember(item.hash, client) { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
     val primaryFocus = remember { FocusRequester() }
     val menuFocus = remember { FocusRequester() }
@@ -109,11 +107,12 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean, selectionId: Int = 
     val scope = rememberCoroutineScope()
     val wide = LocalWide.current
     val sync = model.settings?.trackTimecode == true
-    val canWrite = sync && model.settings?.readOnly == false
-    val readOnly = model.settings?.readOnly == true
+    val canEdit = model.settings?.canEditLibrary == true
+    val canStop = model.settings?.canStopTorrents == true
     var positions by remember(item.hash, client) { mutableStateOf(emptyMap<Int, Long>()) }
-    LaunchedEffect(item.hash, client, sync) {
-        positions = if (sync) {
+    // Cancel an outstanding position lookup when the user clears progress.
+    LaunchedEffect(item.hash, client, sync, cleared) {
+        positions = if (sync && !cleared) {
             try {
                 client.positions(item.hash)
             } catch (_: IOException) {
@@ -123,7 +122,7 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean, selectionId: Int = 
             emptyMap()
         }
     }
-    val history = remember(item.hash, player.revision, cleared) { player.history(item.hash) }
+    val history = remember(item.hash, player.revision) { player.history(item.hash) }
     val files = remember(item.files) { item.files.sortedBy { !it.isMedia() } }
     val target = remember(item.files, history, positions) { nextTarget(item.files, history, positions) }
     val mediaCount = remember(item.files) { mediaFiles(item.files).size }
@@ -162,17 +161,9 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean, selectionId: Int = 
     }
 
     val resetHistory: () -> Unit = {
-        PlaybackHistory.clear(context, item.hash)
-        cleared++
+        cleared = true
         positions = emptyMap()
-        scope.launch {
-            try {
-                if (canWrite) client.clearPositions(item.hash)
-                model.message = R.string.history_reset
-            } catch (_: IOException) {
-                model.message = R.string.request_failed
-            }
-        }
+        player.clearHistory(item.hash)
     }
 
     LazyColumn(
@@ -231,7 +222,8 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean, selectionId: Int = 
                     )
                     TorrentMenu(
                         isTv = isTv,
-                        readOnly = readOnly,
+                        canEdit = canEdit,
+                        canStop = canStop,
                         modifier = Modifier.focusRequester(menuFocus),
                         onEdit = {
                             model.draft = ImportDraft(
@@ -286,12 +278,14 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean, selectionId: Int = 
                             strokeCap = StrokeCap.Round,
                         )
                     }
-                    Action(
-                        stringResource(R.string.stop_torrent),
-                        { model.closeTorrent(item, false) },
-                        Modifier.fillMaxWidth(),
-                        compact = true,
-                    )
+                    if (canStop) {
+                        Action(
+                            stringResource(R.string.stop_torrent),
+                            { model.closeTorrent(item, false) },
+                            Modifier.fillMaxWidth(),
+                            compact = true,
+                        )
+                    }
                 }
             }
         }
@@ -361,7 +355,7 @@ fun Files(model: LibraryModel, item: Torrent, isTv: Boolean, selectionId: Int = 
         }
     }
 
-    if (removing) {
+    if (removing && canEdit) {
         Confirm(
             title = stringResource(R.string.confirm_remove),
             label = stringResource(R.string.remove),
@@ -423,6 +417,7 @@ private fun TorrentHeader(model: LibraryModel, item: Torrent) {
                     add("↓ " + speed(item.downloadSpeed))
                     add("↑ " + speed(item.uploadSpeed))
                     add(stringResource(R.string.peers, item.activePeers, item.totalPeers))
+                    add(stringResource(R.string.seeds, item.connectedSeeders))
                 }
                 if (item.loadedSize > 0) add("${stringResource(R.string.cache)}: ${formatSize(item.loadedSize)}")
             }
@@ -431,7 +426,8 @@ private fun TorrentHeader(model: LibraryModel, item: Torrent) {
                     withStyle(SpanStyle(color = statusColor, fontWeight = FontWeight.SemiBold)) { append("● $status") }
                     for (part in live) {
                         append("   ")
-                        append(part)
+                        // Keep each counter and its label together on narrow screens.
+                        append(part.replace(' ', '\u00a0'))
                     }
                 },
                 style = MaterialTheme.typography.labelMedium.merge(TabularStyle),
@@ -531,7 +527,8 @@ private fun PrimaryPlay(
 @Composable
 private fun TorrentMenu(
     isTv: Boolean,
-    readOnly: Boolean,
+    canEdit: Boolean,
+    canStop: Boolean,
     modifier: Modifier = Modifier,
     onEdit: () -> Unit,
     onCopyMagnet: () -> Unit,
@@ -586,12 +583,12 @@ private fun TorrentMenu(
                     },
                 )
             }
-            if (!readOnly) entry(R.string.edit, Icons.Default.Edit, action = onEdit)
+            if (canEdit) entry(R.string.edit, Icons.Default.Edit, action = onEdit)
             entry(R.string.copy_magnet, null, R.drawable.ic_outline_content_copy, action = onCopyMagnet)
             if (!isTv) entry(R.string.share_magnet, Icons.Default.Share, action = onShareMagnet)
             entry(R.string.reset_history, Icons.Default.Refresh, action = onResetHistory)
-            entry(R.string.stop_torrent, Icons.Default.Close, action = onStop)
-            if (!readOnly) entry(R.string.remove, Icons.Default.Delete, danger = true, action = onRemove)
+            if (canStop) entry(R.string.stop_torrent, Icons.Default.Close, action = onStop)
+            if (canEdit) entry(R.string.remove, Icons.Default.Delete, danger = true, action = onRemove)
         }
     }
 }

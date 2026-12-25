@@ -95,6 +95,7 @@ import org.crabplay.R
 import org.crabplay.api.ApiException
 import org.crabplay.api.Torrent
 import org.crabplay.api.TorrentFile
+import org.crabplay.explanation
 import org.crabplay.player.PlayerActivity
 import org.crabplay.player.awaitFiles
 import org.crabplay.player.playableFiles
@@ -117,6 +118,7 @@ internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, fi
     var torrent by remember(client) { mutableStateOf<Torrent?>(null) }
     var files by remember(client) { mutableStateOf(emptyList<TorrentFile>()) }
     var buffer by remember(client) { mutableStateOf<Torrent?>(null) }
+    var openingPlayer by remember(client) { mutableStateOf(false) }
     var error by remember(client) { mutableIntStateOf(0) }
     var retry by remember { mutableIntStateOf(0) }
     var cancelled by remember { mutableStateOf(false) }
@@ -144,6 +146,7 @@ internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, fi
         if (client == null || choice == "ask" || cancelled) return@LaunchedEffect
         error = 0
         buffer = null
+        openingPlayer = false
         try {
             val item = torrent ?: client.awaitFiles(
                 request.open(client, context.contentResolver, model.torrents)
@@ -163,6 +166,8 @@ internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, fi
             client.prepareStream(item.hash, file.id, external = choice != "internal") {
                 buffer = it
             }
+            // Smart start can hand off a partial piece with both byte counters at zero.
+            openingPlayer = true
             val url = client.streamUrl(item.hash, file)
             val title = if (candidates.size == 1) request.title.ifBlank { file.name } else file.name
             val settings = if (choice == "internal") model.playbackSettings(client) else null
@@ -183,7 +188,7 @@ internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, fi
                     val isDisc = org.crabplay.player.detectDiscFolder(item.files, file) != null
                     val intent = PlayerActivity.intent(
                         context, client, url, title, "${item.hash}:${file.id}", file.length,
-                        syncAddress = client.baseUrl.takeIf { sync && settings?.readOnly == false },
+                        syncAddress = client.baseUrl.takeIf { sync && settings?.canEditLibrary == true },
                         resumeMs = resume,
                         hash = item.hash,
                         torrentFiles = item.files,
@@ -207,7 +212,7 @@ internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, fi
             throw cancel
         } catch (failure: Exception) {
             error = when {
-                failure is ApiException && failure.code in setOf(401, 403) -> R.string.access_denied
+                failure is ApiException && failure.code in setOf(401, 403, 503) -> failure.explanation()
                 failure is SecurityException -> R.string.file_error
                 buffer != null -> R.string.prepare_failed
                 else -> R.string.failed_metadata
@@ -306,6 +311,7 @@ internal fun OpenTorrentScreen(model: LibraryModel, request: PlaybackRequest, fi
                             logo = logo,
                             item = buffer,
                             connecting = model.connecting || client == null,
+                            openingPlayer = openingPlayer,
                             width = maxWidth,
                             height = maxHeight,
                             onCancel = cancel,
@@ -341,6 +347,7 @@ private fun BufferProgressView(
     logo: ImageBitmap?,
     item: Torrent?,
     connecting: Boolean,
+    openingPlayer: Boolean,
     width: Dp,
     height: Dp,
     onCancel: () -> Unit,
@@ -364,13 +371,16 @@ private fun BufferProgressView(
         label = "bufferRise",
     )
 
-    val rawPercent = remember(item) {
-        when {
-            item == null || item.preloadSize <= 0L -> 0f
-            else -> (item.preloadedBytes.toFloat() / item.preloadSize.toFloat()).coerceIn(0f, 1f)
-        }
+    val rawPercent = when {
+        openingPlayer -> 1f
+        item == null || item.preloadSize <= 0L -> 0f
+        else -> (item.preloadedBytes.toFloat() / item.preloadSize.toFloat()).coerceIn(0f, 1f)
     }
-    val percentInt = (rawPercent * 100f).toInt().coerceIn(0, 100)
+    val percentText = when {
+        openingPlayer -> stringResource(R.string.preload_ready)
+        item == null || item.preloadSize <= 0L -> "—"
+        else -> "${(rawPercent * 100f).toInt()}%"
+    }
     val animatedFraction by animateFloatAsState(
         targetValue = rawPercent,
         animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
@@ -380,6 +390,9 @@ private fun BufferProgressView(
     val descr = when {
         connecting -> stringResource(R.string.starting)
         item == null -> stringResource(R.string.metadata)
+        openingPlayer -> stringResource(R.string.preload_opening)
+        item.stat == 2 && item.preloadedBytes == 0L && item.downloadSpeed > 0L ->
+            stringResource(R.string.preload_first_piece)
         else -> stringResource(R.string.preload_descr)
     }
 
@@ -390,7 +403,7 @@ private fun BufferProgressView(
             stringResource(R.string.preload_speed_mbps, mbps)
         }
     }
-    val loadedText = when {
+    val verifiedText = when {
         item == null || item.preloadSize <= 0L -> "—"
         else -> stringResource(
             R.string.preparing_bytes,
@@ -398,9 +411,9 @@ private fun BufferProgressView(
             formatSize(item.preloadSize),
         )
     }
-    val seedsText = when {
+    val peersText = when {
         item == null -> "—"
-        else -> item.connectedSeeders.toString()
+        else -> stringResource(R.string.preload_peer_counts, item.activePeers, item.connectedSeeders)
     }
 
     Column(
@@ -446,10 +459,10 @@ private fun BufferProgressView(
             Spacer(Modifier.height(if (compact) 14.dp else 28.dp))
 
             BufferStatsStrip(
-                percent = "$percentInt%",
+                percent = percentText,
                 speed = speedText,
-                loaded = loadedText,
-                seeds = seedsText,
+                verified = verifiedText,
+                peers = peersText,
                 wide = wide,
                 largeText = largeText,
             )
@@ -463,9 +476,9 @@ private fun BufferProgressView(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
         ) {
-            if (showTips) {
+            if (showTips && !openingPlayer) {
                 BufferTips(
-                    waitingForData = item == null || item.preloadedBytes == 0L,
+                    waitingForData = item == null || (item.preloadedBytes == 0L && item.downloadSpeed == 0L),
                     wide = wide,
                     largeText = largeText,
                 )
@@ -628,8 +641,8 @@ private fun ProgressRevealTitle(
 private fun BufferStatsStrip(
     percent: String,
     speed: String,
-    loaded: String,
-    seeds: String,
+    verified: String,
+    peers: String,
     wide: Boolean,
     largeText: Boolean,
 ) {
@@ -655,15 +668,15 @@ private fun BufferStatsStrip(
             )
             StatVerticalDivider(dividerColor)
             StatColumn(
-                label = stringResource(R.string.preload_loaded),
-                value = loaded,
+                label = stringResource(R.string.preload_verified),
+                value = verified,
                 largeText = largeText,
                 modifier = Modifier.weight(1.65f),
             )
             StatVerticalDivider(dividerColor)
             StatColumn(
-                label = stringResource(R.string.preload_seeds),
-                value = seeds,
+                label = stringResource(R.string.preload_peers),
+                value = peers,
                 largeText = largeText,
                 modifier = Modifier.weight(0.9f),
             )
@@ -695,14 +708,14 @@ private fun BufferStatsStrip(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 StatColumn(
-                    label = stringResource(R.string.preload_loaded),
-                    value = loaded,
+                    label = stringResource(R.string.preload_verified),
+                    value = verified,
                     modifier = Modifier.weight(1f),
                 )
                 StatVerticalDivider(dividerColor)
                 StatColumn(
-                    label = stringResource(R.string.preload_seeds),
-                    value = seeds,
+                    label = stringResource(R.string.preload_peers),
+                    value = peers,
                     modifier = Modifier.weight(1f),
                 )
             }

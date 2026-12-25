@@ -1,12 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="options_cache_title">Кэш и воспроизведение</string>
+    <string name="options_cache_title">Кэш и файлы</string>
     <string name="options_read_only">Сервер работает в режиме чтения. Изменить настройки нельзя.</string>
+    <string name="options_admin_only">Ваша учётная запись позволяет только просматривать настройки. Для изменений войдите как администратор.</string>
+    <string name="options_smart_start">Умный старт</string>
+    <string name="options_smart_on">Умный старт включён</string>
+    <string name="options_smart_off">Умный старт выключен</string>
+    <string name="options_smart_hint">Сервер ждёт предзагрузку видео до 10 секунд. После секунды ожидания при чтении плеер может получить непроверенные блоки. Возможны искажения. При ошибке проверки сервер отключит раннее чтение для этой раздачи.</string>
+    <string name="options_smart_admin">Для настройки «Умного старта» и «Быстрого чтения» нужны права администратора.</string>
+    <string name="options_smart_upgrade">Для «Умного старта» обновите CrabServer до версии 0.4.4 или новее.</string>
+    <string name="options_responsive_priority">«Быстрое чтение» имеет приоритет. Блоки могут поступать без проверки сразу. Выключите «Быстрое чтение», чтобы сервер ждал секунду и учитывал ошибки проверки.</string>
+    <string name="options_smart_adaptive">При «Умном старте» адаптивная предзагрузка видео работает даже с выключенным переключателем.</string>
     <string name="options_disk">Хранить кэш на диске</string>
     <string name="options_cache">Кэш на одну раздачу, МиБ</string>
     <string name="options_cache_error">Укажите от 0,015625 до 32 768 МиБ.</string>
     <string name="options_memory_limit">На все раздачи доступно до %1$d МиБ оперативной памяти. Для большего кэша включите запись на диск.</string>
     <string name="options_preload" formatted="false">Предзагрузка, % от кэша</string>
+    <string name="options_preload_off">Предзагрузка выключена. Плеер начнёт запрашивать данные сразу.</string>
+    <string name="options_preload_limit">Предзагрузка видео до %1$s.</string>
+    <string name="options_preload_players">CrabPlayer — до %1$s. Внешний плеер — до %2$s.</string>
     <string name="options_adaptive_preload">Адаптивная предзагрузка</string>
     <string name="options_adaptive_hint">На быстрой раздаче сервер может начать просмотр раньше. Указанный процент задаёт верхнюю границу. При 0 предзагрузка выключена.</string>
     <string name="options_preload_error">Укажите целое число от 0 до 100.</string>
@@ -31,4 +43,8 @@
 
     <string name="options_restart">Сохранение этих настроек может прервать просмотр на подключённых устройствах.</string>
     <string name="options_save">Сохранить настройки сервера</string>
+    <string name="options_refresh">Обновить настройки с сервера</string>
+    <string name="options_refreshed">Настройки загружены с сервера</string>
+    <string name="options_current_value">Сейчас — %1$s</string>
+    <string name="options_done">Готово</string>
 </resources>

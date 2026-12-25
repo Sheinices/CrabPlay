@@ -53,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -128,7 +129,7 @@ fun ColumnScope.Library(
     }
     if (model.api == null) return
     if (items.isEmpty()) {
-        if (model.settings?.readOnly == true) {
+        if (model.settings?.canEditLibrary == false) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Caption(stringResource(R.string.no_results))
             }
@@ -209,9 +210,11 @@ fun ColumnScope.Library(
     val inputModeManager = LocalInputModeManager.current
     val keyboardNav = isTv || inputModeManager.inputMode == InputMode.Keyboard
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
+    var expandedStatus by remember(expanded, items, model.api) { mutableStateOf<Torrent?>(null) }
     var lastFocused by remember { mutableStateOf<String?>(null) }
     var initialFocused by remember { mutableStateOf(false) }
-    val selectedHash = model.selected?.hash
+    val selectedTorrent = model.selected
+    val selectedHash = selectedTorrent?.hash
     LaunchedEffect(selectedHash) {
         if (selectedHash != null) {
             lastFocused = selectedHash
@@ -264,11 +267,19 @@ fun ColumnScope.Library(
             if (item.hash == lastFocused) focus = focus.focusRequester(returnFocus)
             val torrentHistory = history[item.hash.lowercase()].orEmpty()
             val isExpanded = !twoPane && expanded == item.hash
+            // Opening the details activates a stopped torrent. Reuse its response
+            // in the row until the next library refresh.
+            val isSelected = twoPane && item.hash == selectedHash
+            val details = when {
+                isSelected -> selectedTorrent
+                isExpanded -> expandedStatus
+                else -> null
+            }
             TorrentRow(
-                item = item,
+                item = details ?: item,
                 history = torrentHistory,
                 showCover = model.showCovers,
-                selected = twoPane && item.hash == selectedHash,
+                selected = isSelected,
                 expanded = isExpanded,
                 showPlay = !twoPane,
                 preparing = player.preparing == item.hash,
@@ -276,7 +287,7 @@ fun ColumnScope.Library(
                 onFocused = { lastFocused = item.hash },
                 onClick = {
                     if (twoPane) {
-                        onSelect(item)
+                        onSelect(details ?: item)
                     } else {
                         expanded = if (isExpanded) null else item.hash
                     }
@@ -284,7 +295,7 @@ fun ColumnScope.Library(
                 onPlay = { player.playNext(item) },
             )
             if (isExpanded) {
-                ExpandedFiles(model, item, torrentHistory)
+                ExpandedFiles(model, item, torrentHistory) { expandedStatus = it }
             }
             if (index < sorted.lastIndex && !twoPane) {
                 HorizontalDivider(thickness = 1.dp, color = Hairline.copy(alpha = 0.6f))
@@ -711,17 +722,24 @@ fun PlayButton(
 
 /** Files of a torrent shown in place, starting around the next file to watch. */
 @Composable
-private fun ExpandedFiles(model: LibraryModel, item: Torrent, history: Map<Int, PlaybackProgress>) {
+private fun ExpandedFiles(
+    model: LibraryModel,
+    item: Torrent,
+    history: Map<Int, PlaybackProgress>,
+    onLoaded: (Torrent) -> Unit,
+) {
     val client = model.api ?: return
     val player = LocalPlayer.current
-    var loaded by remember(item.hash) { mutableStateOf(item.takeIf { it.files.isNotEmpty() }) }
-    var failed by remember(item.hash) { mutableStateOf(false) }
+    var loaded by remember(item.hash, client) { mutableStateOf(item.takeIf { it.files.isNotEmpty() }) }
+    var failed by remember(item.hash, client) { mutableStateOf(false) }
+    val updateStatus by rememberUpdatedState(onLoaded)
     // The library summary has no file lists. Expanding a row opens the torrent like its page does.
     LaunchedEffect(item.hash, client) {
         while (loaded?.files.isNullOrEmpty() && !failed) {
             try {
                 val next = client.get(item.hash)
                 loaded = next
+                updateStatus(next)
                 if (next.files.isEmpty() && (next.stat == 4 || next.error != null)) failed = true
             } catch (error: CancellationException) {
                 throw error

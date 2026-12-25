@@ -80,6 +80,19 @@ class PreparationTest {
     }
 
     @Test
+    fun smartStartHandsOffPartialDataWithoutWaitingForAnotherPoll() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(status(2, 0, 8_388_608))
+            server.enqueue(status(3, 0, 0))
+            val api = CrabApi(server.url("/").toString())
+            val readings = mutableListOf<Int>()
+            api.prepareStream(hash, 5, external = true) { readings.add(it.stat) }
+            assertEquals(listOf(2, 3), readings)
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test
     fun disabledPreloadIsReadyButClosedTorrentCannotPlay() {
         MockWebServer().use { server ->
             val api = CrabApi(server.url("/").toString())

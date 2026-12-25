@@ -9,18 +9,22 @@
     <string name="preparing_bytes">%1$s / %2$s</string>
     <string name="select_episode">Select a file to play</string>
     <string name="preload_descr">The player will open automatically</string>
+    <string name="preload_first_piece">Downloading the first piece of the file…</string>
+    <string name="preload_opening">Opening player…</string>
+    <string name="preload_ready">Ready</string>
     <string name="preload_speed">Speed</string>
     <string name="preload_speed_mbps">%1$.1f Mbps</string>
-    <string name="preload_loaded">Downloaded</string>
-    <string name="preload_seeds">Seeds</string>
+    <string name="preload_verified">Verified</string>
+    <string name="preload_peers">Peers / seeds</string>
+    <string name="preload_peer_counts">%1$d / %2$d</string>
     <string name="preload_hint_back">Press Back to cancel</string>
 
     <string name="tip_progress_title">What does the percentage mean?</string>
-    <string name="tip_progress">At 100%, the player has enough data to start. The rest of the file downloads while you watch.</string>
+    <string name="tip_progress">Only verified data counts toward the percentage. The player may open before the buffer reaches 100%.</string>
     <string name="tip_waiting_title">Still waiting for the download?</string>
     <string name="tip_waiting">Check your internet connection. If it works, press Back and choose a torrent with more peers.</string>
-    <string name="tip_seeds_title">What are seeds?</string>
-    <string name="tip_seeds">Seeds are people sharing the complete file. This count shows how many are connected to the server.</string>
+    <string name="tip_seeds_title">What are peers and seeds?</string>
+    <string name="tip_seeds">The first number shows all connected peers. The second shows how many of them have the complete torrent.</string>
     <string name="tip_speed_title">How fast is the download?</string>
     <string name="tip_speed">At 8 Mbps, you download about 1 MB per second. Downloading 30 MB takes about 30 seconds.</string>
     <string name="tip_pauses_title">Does playback keep pausing?</string>

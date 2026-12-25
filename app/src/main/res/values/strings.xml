@@ -51,6 +51,8 @@
     <string name="stop_torrent">Остановить раздачу</string>
     <string name="reset_history">Сбросить прогресс</string>
     <string name="history_reset">Прогресс просмотра сброшен</string>
+    <string name="history_reset_local">Прогресс сброшен только на этом устройстве. Сервер доступен для чтения.</string>
+    <string name="history_reset_failed">Прогресс на устройстве сброшен. Не удалось сбросить его на сервере.</string>
     <string name="watched">Просмотрено</string>
     <string name="cancel">Отмена</string>
     <string name="metadata">Ищем файлы раздачи…</string>
@@ -91,6 +93,11 @@
     <string name="access_denied">Сервер ограничил доступ. Проверьте права подключения.</string>
     <string name="not_found">Торрент не найден на сервере</string>
     <string name="unavailable">Сервер временно недоступен</string>
+    <string name="server_cache_full">На сервере не хватает памяти для кэша. Остановите ненужную раздачу или уменьшите кэш на раздачу.</string>
+    <string name="server_readers_full">Все потоки сервера заняты. Закройте лишний плеер или повторите попытку позже.</string>
+    <string name="torrent_readers_full">У этой раздачи заняты все потоки. Закройте лишний плеер или выберите другую раздачу.</string>
+    <string name="server_active_full">Достигнут лимит активных раздач. Остановите ненужную раздачу и повторите попытку.</string>
+    <string name="server_metadata_full">Не хватает памяти для метаданных. Остановите ненужную раздачу и повторите попытку.</string>
     <string name="no_handler">На устройстве нет подходящего приложения</string>
     <string name="retry">Повторить</string>
     <string name="refresh">Обновить</string>

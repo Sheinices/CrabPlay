@@ -174,27 +174,41 @@ internal fun LocalOptions(model: LibraryModel, editable: Boolean) {
         if (actual != null && actual != requested) {
             Caption(stringResource(R.string.local_port_fallback, requested, actual))
         }
-        OutlinedTextField(
-            value = portText,
-            onValueChange = { value ->
-                if (value.length <= 5 && value.all { it in '0'..'9' }) {
-                    portText = value
-                }
-            },
-            label = { Text(stringResource(R.string.local_port)) },
-            placeholder = { Text(stringResource(R.string.local_port_auto)) },
-            supportingText = {
-                val hint = if (portValid) R.string.local_port_hint else R.string.local_port_invalid
-                Text(stringResource(hint))
-            },
-            modifier = Modifier.fillMaxWidth().dpadTextField(portText.isEmpty()),
-            shape = Corners,
-            colors = appTextFieldColors(),
-            singleLine = true,
-            enabled = editable,
-            isError = !portValid,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        )
+        fun acceptsPort(value: String) = value.length <= 5 && value.all { it in '0'..'9' }
+        if (LocalIsTv.current) {
+            TvNumberSetting(
+                label = stringResource(R.string.local_port),
+                value = portText,
+                enabled = editable,
+                keyboardType = KeyboardType.Number,
+                accepts = ::acceptsPort,
+                valid = { it.isEmpty() || (it.toIntOrNull() ?: 0) in localPorts },
+                error = stringResource(R.string.local_port_invalid),
+                placeholder = stringResource(R.string.local_port_auto),
+                hint = stringResource(R.string.local_port_hint),
+                onChange = { portText = it },
+            )
+        } else {
+            OutlinedTextField(
+                value = portText,
+                onValueChange = { value ->
+                    if (acceptsPort(value)) portText = value
+                },
+                label = { Text(stringResource(R.string.local_port)) },
+                placeholder = { Text(stringResource(R.string.local_port_auto)) },
+                supportingText = {
+                    val hint = if (portValid) R.string.local_port_hint else R.string.local_port_invalid
+                    Text(stringResource(hint))
+                },
+                modifier = Modifier.fillMaxWidth().dpadTextField(portText.isEmpty()),
+                shape = Corners,
+                colors = appTextFieldColors(),
+                singleLine = true,
+                enabled = editable,
+                isError = !portValid,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            )
+        }
 
         var prisma by remember(model.prisma) { mutableStateOf(model.prisma) }
         ToggleOption(R.string.allow_prisma, prisma, editable) { prisma = it }

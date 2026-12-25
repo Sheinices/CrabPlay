@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -34,6 +35,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.crabplay.LibraryModel
 import org.crabplay.R
 import org.crabplay.api.CrabApi
+import org.crabplay.api.ServerLoad
 import org.crabplay.ui.Accent
 import org.crabplay.ui.Action
 import org.crabplay.ui.Caption
@@ -51,6 +53,7 @@ import org.crabplay.ui.SurfaceGroup
 import org.crabplay.ui.TabularStyle
 import org.crabplay.ui.ToggleOption
 import org.crabplay.ui.focusableCard
+import java.io.IOException
 import java.text.DateFormat
 import java.util.Date
 
@@ -80,9 +83,74 @@ fun DiagnosticsContent(model: LibraryModel) {
             )
         }
     } else {
-        key(client) { SpeedPanel(client) }
+        key(client) {
+            SpeedPanel(client)
+            ServerLoadPanel(client)
+        }
     }
     SessionHistory()
+}
+
+@Composable
+private fun ServerLoadPanel(client: CrabApi) {
+    var snapshot by remember { mutableStateOf<ServerLoad?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var refresh by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+
+    // Load once when the page becomes visible and on request. Do not poll during speed tests.
+    LifecycleStartEffect(client, refresh) {
+        val job = scope.launch {
+            try {
+                snapshot = client.serverLoad()
+                failed = false
+            } catch (_: IOException) {
+                failed = true
+            }
+        }
+        onStopOrDispose { job.cancel() }
+    }
+    val load = snapshot
+    if (load == null && !failed) return
+
+    SectionHeader(R.string.diagnostics_server)
+    SurfaceGroup(padding = 16.dp, spacing = 12.dp) {
+        if (failed) {
+            InlineBanner(text = stringResource(R.string.request_failed), error = true)
+        } else if (load != null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricTile(
+                    label = stringResource(if (load.disk) R.string.diagnostics_disk else R.string.diagnostics_ram),
+                    value = stringResource(R.string.diagnostics_cache_value, load.cacheBytes.toDouble() / MIB),
+                    modifier = Modifier.weight(1f),
+                )
+                if (load.readers != null && load.maxReaders != null) {
+                    MetricTile(
+                        label = stringResource(R.string.diagnostics_readers),
+                        value = "${load.readers} / ${load.maxReaders}",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            if (load.reservedBytes != null && load.memoryMiB != null) {
+                val used = load.reservedBytes.toDouble() / MIB
+                Caption(stringResource(R.string.diagnostics_reserved, used, load.memoryMiB))
+                LinearProgressIndicator(
+                    progress = { (used / load.memoryMiB).toFloat().coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(PillShape),
+                    color = Accent,
+                    trackColor = Control,
+                    strokeCap = StrokeCap.Round,
+                )
+            }
+        }
+        Action(
+            label = stringResource(R.string.refresh),
+            onClick = { refresh++ },
+            modifier = Modifier.fillMaxWidth(),
+            compact = true,
+        )
+    }
 }
 
 @Composable

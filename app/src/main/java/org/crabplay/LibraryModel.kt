@@ -633,8 +633,14 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         page = Page.Library
     }
 
+    fun refreshSettings() = perform {
+        this@LibraryModel.settings = settings()
+        message = R.string.options_refreshed
+    }
+
     fun saveSettings(value: ServerSettings) = perform {
-        updateSettings(value)
+        val previous = this@LibraryModel.settings ?: return@perform
+        updateSettings(previous, value)
         this@LibraryModel.settings = settings()
         message = R.string.settings_saved
     }
@@ -642,13 +648,5 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     fun updateIndex() = perform {
         updateRutor()
         message = R.string.updating_index
-    }
-
-    private fun ApiException.explanation(): Int = when (code) {
-        400, 413 -> R.string.invalid_input
-        401, 403 -> R.string.access_denied
-        404 -> R.string.not_found
-        503 -> R.string.unavailable
-        else -> R.string.request_failed
     }
 }

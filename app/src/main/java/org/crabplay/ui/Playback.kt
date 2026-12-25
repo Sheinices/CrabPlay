@@ -20,8 +20,10 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import org.crabplay.LibraryModel
 import org.crabplay.R
+import org.crabplay.api.ApiException
 import org.crabplay.api.Torrent
 import org.crabplay.api.TorrentFile
+import org.crabplay.explanation
 import org.crabplay.player.PlaybackHistory
 import org.crabplay.player.PlaybackProgress
 import org.crabplay.player.PlayerActivity
@@ -57,6 +59,33 @@ class PlayerController internal constructor(
 
     fun history(hash: String): Map<Int, PlaybackProgress> = PlaybackHistory.forTorrent(context, hash)
 
+    fun clearHistory(hash: String) {
+        PlaybackHistory.clear(context, hash)
+        // Both panes share this revision. A local recomposition leaves the list stale.
+        revision++
+        val client = model.api ?: return
+        val settings = model.settings
+        if (settings?.trackTimecode != true) {
+            model.message = R.string.history_reset
+            return
+        }
+        if (!settings.canEditLibrary) {
+            model.message = R.string.history_reset_local
+            return
+        }
+
+        // Leaving the file details should not cancel the user's request to clear progress.
+        scope.launch {
+            val result = try {
+                client.clearPositions(hash)
+                R.string.history_reset
+            } catch (_: IOException) {
+                R.string.history_reset_failed
+            }
+            if (client === model.api) model.message = result
+        }
+    }
+
     fun play(
         hash: String,
         file: TorrentFile,
@@ -89,7 +118,7 @@ class PlayerController internal constructor(
             "ask" -> request = PlayRequest(hash, file, resumeMs, torrentFiles, openAsDisc)
             "internal" -> {
                 val settings = model.settings
-                val sync = settings?.trackTimecode == true && !settings.readOnly
+                val sync = settings?.trackTimecode == true && settings.canEditLibrary
                 context.startActivity(
                     PlayerActivity.intent(
                         context, client, url, file.name, "$hash:${file.id}", file.length,
@@ -148,6 +177,8 @@ class PlayerController internal constructor(
                 model.message = R.string.failed_metadata
             } catch (error: CancellationException) {
                 throw error
+            } catch (error: ApiException) {
+                model.message = error.explanation()
             } catch (_: IOException) {
                 model.message = R.string.request_failed
             } finally {

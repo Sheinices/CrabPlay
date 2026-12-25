@@ -1,12 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="options_cache_title">Cache and playback</string>
+    <string name="options_cache_title">Cache and files</string>
     <string name="options_read_only">The server is in read-only mode. Settings cannot be changed.</string>
+    <string name="options_admin_only">Your account can only view server settings. Sign in as an administrator to make changes.</string>
+    <string name="options_smart_start">Smart start</string>
+    <string name="options_smart_on">Smart start on</string>
+    <string name="options_smart_off">Smart start off</string>
+    <string name="options_smart_hint">The server waits up to 10 seconds for video preload. If a read stalls for a second, the player may receive unverified blocks. This can cause playback glitches. A failed check disables early reads for this torrent.</string>
+    <string name="options_smart_admin">Only administrators can change Smart start and Fast reads.</string>
+    <string name="options_smart_upgrade">Update CrabServer to 0.4.4 or later to use Smart start.</string>
+    <string name="options_responsive_priority">Fast reads take priority and can deliver unverified blocks immediately. Turn this option off to wait one second and restore verified reads after a failed check.</string>
+    <string name="options_smart_adaptive">Smart start uses adaptive preload for video even when this switch is off.</string>
     <string name="options_disk">Store cache on disk</string>
     <string name="options_cache">Cache per torrent, MiB</string>
     <string name="options_cache_error">Enter a value between 0.015625 and 32,768 MiB.</string>
     <string name="options_memory_limit">All torrents share up to %1$d MiB of RAM. Use disk storage for a larger cache.</string>
     <string name="options_preload" formatted="false">Preload, % of cache</string>
+    <string name="options_preload_off">Preload is off. The player will request data immediately.</string>
+    <string name="options_preload_limit">Video preload up to %1$s.</string>
+    <string name="options_preload_players">CrabPlayer up to %1$s. External player up to %2$s.</string>
     <string name="options_adaptive_preload">Adaptive preload</string>
     <string name="options_adaptive_hint">On fast torrents playback can start earlier. The percentage sets the upper limit. Zero disables preloading.</string>
     <string name="options_preload_error">Enter a whole number from 0 to 100.</string>
@@ -31,4 +43,8 @@
 
     <string name="options_restart">Saving these changes may interrupt playback on connected devices.</string>
     <string name="options_save">Save server settings</string>
+    <string name="options_refresh">Reload settings from server</string>
+    <string name="options_refreshed">Settings loaded from server</string>
+    <string name="options_current_value">Current value — %1$s</string>
+    <string name="options_done">Done</string>
 </resources>

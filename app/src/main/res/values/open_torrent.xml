@@ -9,18 +9,22 @@
     <string name="preparing_bytes">%1$s / %2$s</string>
     <string name="select_episode">Выберите файл для просмотра</string>
     <string name="preload_descr">Плеер откроется автоматически</string>
+    <string name="preload_first_piece">Загружаем первую часть файла…</string>
+    <string name="preload_opening">Открываем плеер…</string>
+    <string name="preload_ready">Готово</string>
     <string name="preload_speed">Скорость</string>
     <string name="preload_speed_mbps">%1$.1f Мбит/с</string>
-    <string name="preload_loaded">Загружено</string>
-    <string name="preload_seeds">Раздают</string>
+    <string name="preload_verified">Проверено</string>
+    <string name="preload_peers">Пиры / сиды</string>
+    <string name="preload_peer_counts">%1$d / %2$d</string>
     <string name="preload_hint_back">Нажмите «Назад» для отмены</string>
 
     <string name="tip_progress_title">Что означает процент?</string>
-    <string name="tip_progress">100 % означает, что данных для старта достаточно. Остальное загрузится во время просмотра.</string>
+    <string name="tip_progress">Процент учитывает только проверенные данные. Плеер может открыться раньше, чем шкала дойдёт до 100 %.</string>
     <string name="tip_waiting_title">Загрузка не начинается?</string>
     <string name="tip_waiting">Проверьте интернет. Если соединение работает, выберите раздачу, где больше участников.</string>
-    <string name="tip_seeds_title">Что значит «Раздают»?</string>
-    <string name="tip_seeds">Это число участников с полной копией файла, к которым сейчас подключён сервер.</string>
+    <string name="tip_seeds_title">Кто такие пиры и сиды?</string>
+    <string name="tip_seeds">Первое число показывает, к скольким участникам подключён сервер. Второе — у скольких из них есть вся раздача.</string>
     <string name="tip_speed_title">Как оценить скорость?</string>
     <string name="tip_speed">При скорости 8 Мбит/с за секунду загружается около 1 МБ. На 30 МБ уйдёт примерно полминуты.</string>
     <string name="tip_pauses_title">Видео часто прерывается?</string>

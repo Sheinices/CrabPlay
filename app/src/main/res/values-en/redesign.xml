@@ -22,7 +22,7 @@
     <string name="option_storage_disk">Disk</string>
     <string name="option_storage_ram">RAM</string>
     <string name="option_cache_mib">%1$s MiB</string>
-    <string name="option_preload_short">preload %1$s%%</string>
+    <string name="option_preload_short">Preload %1$s%%</string>
     <string name="option_connections_short">up to %1$s conn.</string>
     <string name="option_limit_kib">↓ %1$s KiB/s</string>
     <string name="option_offline_short">Offline</string>

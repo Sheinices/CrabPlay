@@ -3,8 +3,8 @@
     <string name="advanced_clear_cache">Clear cache when a torrent stops</string>
     <string name="advanced_ahead" formatted="false">Read ahead, % of cache</string>
     <string name="advanced_ahead_error">Enter a whole number from 5 to 100.</string>
-    <string name="advanced_responsive">Play blocks before verification</string>
-    <string name="advanced_responsive_hint">Playback may start sooner, but damaged blocks can reach the player before the full piece is verified.</string>
+    <string name="advanced_responsive">Fast reads</string>
+    <string name="advanced_responsive_hint">Send blocks to the player immediately, before the whole piece is verified. Damaged data can cause playback glitches.</string>
     <string name="advanced_merge_m3u">Combine files into one M3U playlist</string>
     <string name="advanced_active_only">Show only active torrents in WebDAV</string>
     <string name="advanced_timeout">Torrent timeout, seconds</string>

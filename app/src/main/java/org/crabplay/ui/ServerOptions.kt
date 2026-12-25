@@ -49,6 +49,8 @@ import org.crabplay.R
 import org.crabplay.api.MIB
 import org.crabplay.api.ServerNumber
 import org.crabplay.api.ServerSettings
+import org.crabplay.api.VideoPreload
+import java.text.NumberFormat
 
 @Composable
 fun ServerOptions(
@@ -56,9 +58,10 @@ fun ServerOptions(
     local: Boolean,
     busy: Boolean,
     onApply: (ServerSettings) -> Unit,
+    onRefresh: () -> Unit,
     onUpdateIndex: () -> Unit,
 ) {
-    val editable = !busy && !settings.readOnly
+    val editable = !busy && settings.canEditSettings
     val memoryLimit = settings.memoryMiB ?: if (local) 64 else null
     var options by rememberOption(settings, settings)
     val cache = rememberNumber(settings, ServerNumber.Cache, settings.cacheSize)
@@ -71,23 +74,73 @@ fun ServerOptions(
     val port = rememberNumber(settings, ServerNumber.Port, settings.peersListenPort)
 
     val sharing = options.disableUpload == false
-    val cacheError = cache.invalid || preload.invalid || ahead.invalid
+    val cacheError = cache.invalid || ahead.invalid
     val rateError = peers.invalid || timeout.invalid || down.invalid || (sharing && up.invalid)
     val networkError = options.invalidTransport || (settings.editablePeerPort && port.invalid)
+    val valid = !preload.invalid && !cacheError && !rateError && !networkError
+
+    // Recover server capabilities from the live response after Android restores form state.
+    val draft = options.copy(
+        cacheSize = cache.parsed ?: settings.cacheSize,
+        preloadCache = preload.parsed?.toInt(),
+        readAhead = ahead.parsed?.toInt(),
+        connectionsLimit = peers.parsed?.toInt() ?: settings.connectionsLimit,
+        disconnectTimeout = timeout.parsed?.toInt(),
+        downloadRateLimit = down.parsed,
+        uploadRateLimit = if (sharing) up.parsed else settings.uploadRateLimit,
+        peersListenPort = if (settings.editablePeerPort) port.parsed?.toInt() else settings.peersListenPort,
+        hasTorznabSources = settings.hasTorznabSources,
+        readOnly = settings.readOnly,
+        role = settings.role,
+        offline = settings.offline,
+        memoryMiB = settings.memoryMiB,
+        fixedPeerPort = settings.fixedPeerPort,
+        tcpOnly = settings.tcpOnly,
+    )
+    val playbackOnly = valid && draft != settings && settings.copy(
+        smartStart = draft.smartStart,
+        responsiveMode = draft.responsiveMode,
+        adaptivePreload = draft.adaptivePreload,
+        preloadCache = draft.preloadCache,
+        trackTimecode = draft.trackTimecode,
+    ) == draft
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (settings.readOnly) {
-            InlineBanner(text = stringResource(R.string.options_read_only))
+        when {
+            settings.readOnly -> InlineBanner(text = stringResource(R.string.options_read_only))
+            settings.settingsRestricted -> InlineBanner(text = stringResource(R.string.options_admin_only))
         }
+
+        if (
+            settings.smartStart != null || settings.responsiveMode != null ||
+            settings.preloadCache != null || settings.adaptivePreload != null || settings.trackTimecode != null
+        ) {
+            val limits = if (cache.invalid) null else draft.videoPreload(memoryLimit)
+            val playbackSummary = buildList {
+                when {
+                    options.responsiveMode == true -> add(stringResource(R.string.advanced_responsive))
+                    options.smartStart == true -> add(stringResource(R.string.options_smart_on))
+                    options.smartStart == false -> add(stringResource(R.string.options_smart_off))
+                }
+                if (preload.parsed != null) {
+                    add(stringResource(R.string.option_preload_short, preload.text))
+                }
+            }.joinToString(if (LocalWide.current) "  ·  " else "\n")
+            OptionGroup(R.string.playback, preload.invalid, summary = playbackSummary) {
+                PlaybackOptions(options, preload, limits, editable) { options = it }
+            }
+        }
+        // Keep Save within reach of the remote after changing only playback options.
+        if (playbackOnly) {
+            SaveServerSettings(settings, draft, valid, busy, onApply)
+        }
+
         val cacheSummary = buildList {
             if (cache.present && !cache.invalid && cache.text.isNotBlank()) {
                 add(stringResource(R.string.option_cache_mib, cache.text))
             }
             options.useDisk?.let { disk ->
                 add(stringResource(if (disk) R.string.option_storage_disk else R.string.option_storage_ram))
-            }
-            if (preload.present && !preload.invalid && preload.text.isNotBlank()) {
-                add(stringResource(R.string.option_preload_short, preload.text))
             }
         }.joinToString("  ·  ")
         OptionGroup(R.string.options_cache_title, cacheError, summary = cacheSummary) {
@@ -103,23 +156,7 @@ fun ServerOptions(
             if (options.useDisk == false && memoryLimit != null) {
                 Caption(stringResource(R.string.options_memory_limit, memoryLimit))
             }
-            NumberOption(R.string.options_preload, preload, editable, R.string.options_preload_error)
-            OptionalSwitch(R.string.options_adaptive_preload, options.adaptivePreload, editable) {
-                options = options.copy(adaptivePreload = it)
-            }
-            if (options.adaptivePreload == true) {
-                Caption(stringResource(R.string.options_adaptive_hint))
-            }
             NumberOption(R.string.advanced_ahead, ahead, editable, R.string.advanced_ahead_error)
-            if (settings.admin && options.responsiveMode != null) {
-                OptionalSwitch(R.string.advanced_responsive, options.responsiveMode, editable) {
-                    options = options.copy(responsiveMode = it)
-                }
-                Caption(stringResource(R.string.advanced_responsive_hint))
-            }
-            OptionalSwitch(R.string.options_track_time, options.trackTimecode, editable) {
-                options = options.copy(trackTimecode = it)
-            }
             OptionalSwitch(R.string.advanced_merge_m3u, options.mergeAllM3u, editable) {
                 options = options.copy(mergeAllM3u = it)
             }
@@ -191,42 +228,109 @@ fun ServerOptions(
             }
         }
 
-        if (!settings.readOnly) {
-            // Recover server capabilities from the live response after Android restores form state.
-            val draft = options.copy(
-                cacheSize = cache.parsed ?: settings.cacheSize,
-                preloadCache = preload.parsed?.toInt(),
-                readAhead = ahead.parsed?.toInt(),
-                connectionsLimit = peers.parsed?.toInt() ?: settings.connectionsLimit,
-                disconnectTimeout = timeout.parsed?.toInt(),
-                downloadRateLimit = down.parsed,
-                uploadRateLimit = if (sharing) up.parsed else settings.uploadRateLimit,
-                peersListenPort = if (settings.editablePeerPort) {
-                    port.parsed?.toInt()
-                } else {
-                    settings.peersListenPort
-                },
-                hasTorznabSources = settings.hasTorznabSources,
-                offline = settings.offline,
-                memoryMiB = settings.memoryMiB,
-                fixedPeerPort = settings.fixedPeerPort,
-                tcpOnly = settings.tcpOnly,
-            )
-            val valid = !cacheError && !rateError && !networkError
-            if (!valid) {
-                InlineBanner(text = stringResource(R.string.advanced_invalid), error = true)
-            } else if (draft.resetsStreams(settings)) {
-                InlineBanner(text = stringResource(R.string.options_restart))
-            }
+        if (!settings.canEditSettings || (valid && draft == settings)) {
             Action(
-                label = stringResource(R.string.options_save),
-                onClick = { onApply(draft) },
+                label = stringResource(R.string.options_refresh),
+                onClick = onRefresh,
                 modifier = Modifier.fillMaxWidth(),
-                primary = true,
-                enabled = editable && valid && draft != settings,
+                enabled = !busy,
             )
+        } else if (!playbackOnly) {
+            SaveServerSettings(settings, draft, valid, busy, onApply)
         }
     }
+}
+
+@Composable
+private fun SaveServerSettings(
+    settings: ServerSettings,
+    draft: ServerSettings,
+    valid: Boolean,
+    busy: Boolean,
+    onApply: (ServerSettings) -> Unit,
+) {
+    if (!settings.canEditSettings) return
+    if (!valid) {
+        InlineBanner(text = stringResource(R.string.advanced_invalid), error = true)
+    } else if (draft.resetsStreams(settings)) {
+        InlineBanner(text = stringResource(R.string.options_restart))
+    }
+    Action(
+        label = stringResource(R.string.options_save),
+        onClick = { onApply(draft) },
+        modifier = Modifier.fillMaxWidth(),
+        primary = true,
+        enabled = !busy && valid && draft != settings,
+    )
+}
+
+@Composable
+private fun PlaybackOptions(
+    options: ServerSettings,
+    preload: NumberField,
+    limits: VideoPreload?,
+    editable: Boolean,
+    update: (ServerSettings) -> Unit,
+) {
+    when {
+        !options.admin -> Caption(stringResource(R.string.options_smart_admin))
+        options.smartStart == null -> Caption(stringResource(R.string.options_smart_upgrade))
+        else -> {
+            ToggleOption(R.string.options_smart_start, options.smartStart, editable) {
+                update(options.copy(smartStart = it))
+            }
+            Caption(stringResource(R.string.options_smart_hint))
+        }
+    }
+
+    if (options.admin && options.responsiveMode != null) {
+        ToggleOption(R.string.advanced_responsive, options.responsiveMode, editable) {
+            update(options.copy(responsiveMode = it))
+        }
+        if (options.smartStart == true && options.responsiveMode) {
+            InlineBanner(text = stringResource(R.string.options_responsive_priority))
+        } else {
+            Caption(stringResource(R.string.advanced_responsive_hint))
+        }
+    }
+
+    OptionalSwitch(R.string.options_adaptive_preload, options.adaptivePreload, editable) {
+        update(options.copy(adaptivePreload = it))
+    }
+    if (options.smartStart == true && options.adaptivePreload == false) {
+        Caption(stringResource(R.string.options_smart_adaptive))
+    } else if (options.adaptivePreload == true) {
+        Caption(stringResource(R.string.options_adaptive_hint))
+    }
+    NumberOption(R.string.options_preload, preload, editable, R.string.options_preload_error)
+    if (limits != null) {
+        PreloadHint(limits)
+    }
+    OptionalSwitch(R.string.options_track_time, options.trackTimecode, editable) {
+        update(options.copy(trackTimecode = it))
+    }
+}
+
+@Composable
+private fun PreloadHint(limits: VideoPreload) {
+    val format = remember { NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 } }
+    @Composable
+    fun size(bytes: Long): String {
+        val amount = bytes.toDouble() / MIB
+        val value = if (amount < 0.01) "< " + format.format(0.01) else format.format(amount)
+        return stringResource(R.string.option_cache_mib, value)
+    }
+
+    val hint = when {
+        limits.internalBytes == 0L -> stringResource(R.string.options_preload_off)
+        limits.externalBytes < limits.internalBytes -> stringResource(
+            R.string.options_preload_players,
+            size(limits.internalBytes),
+            size(limits.externalBytes),
+        )
+        else -> stringResource(R.string.options_preload_limit, size(limits.internalBytes))
+    }
+    Caption(hint)
 }
 
 @Composable
@@ -450,7 +554,7 @@ private fun OptionGroup(
                         text = detail,
                         style = MaterialTheme.typography.labelMedium.merge(TabularStyle),
                         color = if (invalid) Danger else Soft,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -500,20 +604,6 @@ private fun rememberNumber(settings: ServerSettings, type: ServerNumber, value: 
         else -> (value.toDouble() / MIB).toString()
     }
     return NumberField(type, value != null, rememberOption(settings, text))
-}
-
-private fun ServerSettings.resetsStreams(previous: ServerSettings): Boolean {
-    // These controls do not reset live readers in Library.update_settings.
-    return this != previous.copy(
-        preloadCache = preloadCache,
-        adaptivePreload = adaptivePreload,
-        trackTimecode = trackTimecode,
-        mergeAllM3u = mergeAllM3u,
-        activeFilesOnly = activeFilesOnly,
-        enableRutorSearch = enableRutorSearch,
-        rutorAutoUpdate = rutorAutoUpdate,
-        enableTorznabSearch = enableTorznabSearch,
-    )
 }
 
 @Composable
@@ -580,12 +670,28 @@ private fun NumberOption(
 ) {
     if (!field.present) return
     val decimal = field.type == ServerNumber.Cache
+    val keyboard = if (decimal) KeyboardType.Decimal else KeyboardType.Number
+    fun accepts(input: String): Boolean {
+        return input.length <= 24 && input.all { it in '0'..'9' || decimal && it in ".," }
+    }
+
+    if (LocalIsTv.current) {
+        TvNumberSetting(
+            label = stringResource(label),
+            value = field.text,
+            enabled = enabled,
+            keyboardType = keyboard,
+            accepts = ::accepts,
+            valid = { field.type.parse(it) != null },
+            error = stringResource(error),
+            onChange = { field.text = it },
+        )
+        return
+    }
     OutlinedTextField(
         value = field.text,
         onValueChange = { input ->
-            if (input.length <= 24 && input.all { it in '0'..'9' || decimal && it in ".," }) {
-                field.text = input
-            }
+            if (accepts(input)) field.text = input
         },
         modifier = Modifier.fillMaxWidth().dpadTextField(field.text.isEmpty()),
         enabled = enabled,
@@ -599,9 +705,6 @@ private fun NumberOption(
         } else {
             null
         },
-        keyboardOptions = KeyboardOptions(
-            keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number,
-            imeAction = ImeAction.Done,
-        ),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = ImeAction.Done),
     )
 }

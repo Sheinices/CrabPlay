@@ -80,6 +80,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -1166,6 +1167,7 @@ fun SegmentedRow(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    initialFocus: FocusRequester? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     Row(
@@ -1183,6 +1185,7 @@ fun SegmentedRow(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = if (LocalIsTv.current) 46.dp else 40.dp)
+                    .then(if (selected && initialFocus != null) Modifier.focusRequester(initialFocus) else Modifier)
                     .semantics { this.selected = selected }
                     .pressable(
                         fill = if (selected) colors.primary else Color.Transparent,

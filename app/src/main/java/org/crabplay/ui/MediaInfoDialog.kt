@@ -44,6 +44,7 @@ import org.crabplay.api.MediaInfo
 import org.crabplay.api.MediaTrack
 import org.crabplay.api.TrackKind
 import org.crabplay.api.mediaInfo
+import org.crabplay.capacityMessage
 import java.io.IOException
 import java.net.SocketTimeoutException
 
@@ -63,7 +64,7 @@ internal fun MediaInfoDialog(client: CrabApi, hash: String, id: Int, dismiss: ()
                 401, 403 -> R.string.access_denied
                 404 -> R.string.media_unavailable
                 408, 504 -> R.string.media_timeout
-                503 -> R.string.unavailable
+                503 -> capacityMessage(failure.limit)
                 else -> R.string.request_failed
             }
         } catch (_: SocketTimeoutException) {

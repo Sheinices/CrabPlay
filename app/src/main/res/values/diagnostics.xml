@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="diagnostics_connection">Соединение с CrabServer</string>
+    <string name="diagnostics_server">Нагрузка на сервер</string>
+    <string name="diagnostics_disk">Кэш на диске</string>
+    <string name="diagnostics_ram">Кэш в памяти</string>
+    <string name="diagnostics_cache_value">%1$.1f МиБ</string>
+    <string name="diagnostics_readers">Активные чтения</string>
+    <string name="diagnostics_reserved">Под кэш зарезервировано %1$.1f из %2$d МиБ оперативной памяти</string>
     <string name="diagnostics_speed">Скорость загрузки</string>
     <string name="diagnostics_speed_value">%1$.1f Мбит/с</string>
     <string name="diagnostics_ping">Пинг HTTP</string>

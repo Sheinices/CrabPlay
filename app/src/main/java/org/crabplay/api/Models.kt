@@ -62,6 +62,7 @@ data class ServerSettings(
     @SerializedName("EnableTorznabSearch") val enableTorznabSearch: Boolean? = null,
     @SerializedName("ReaderReadAHead") val readAhead: Int? = null,
     @SerializedName("AdaptivePreload") val adaptivePreload: Boolean? = null,
+    @SerializedName("SmartStart") val smartStart: Boolean? = null,
     @SerializedName("TorrentDisconnectTimeout") val disconnectTimeout: Int? = null,
     @SerializedName("EnableIPv6") val enableIpv6: Boolean? = null,
     @SerializedName("DisableTCP") val disableTcp: Boolean? = null,
@@ -83,6 +84,7 @@ data class ServerSettings(
     @SerializedName("RutorAutoUpdate") val rutorAutoUpdate: Boolean? = null,
     @Transient val hasTorznabSources: Boolean = false,
     @Transient val readOnly: Boolean = false,
+    @Transient val role: String? = null,
     @Transient val offline: Boolean = false,
     @Transient val memoryMiB: Int? = null,
     @Transient val fixedPeerPort: Int? = null,
@@ -91,12 +93,60 @@ data class ServerSettings(
     val admin: Boolean
         get() = disableUpload != null
 
+    val settingsRestricted: Boolean
+        get() = role != null && role != "admin"
+
+    val canEditSettings: Boolean
+        get() = !readOnly && !settingsRestricted
+
+    // A user may update the library without managing the server. Stopping a
+    // torrent does not write to the database, but still requires more than viewer access.
+    val canStopTorrents: Boolean
+        get() = role != "viewer"
+
+    val canEditLibrary: Boolean
+        get() = !readOnly && canStopTorrents
+
     val editablePeerPort: Boolean
-        get() = admin && peersListenPort != null && fixedPeerPort == null && !offline && !readOnly
+        get() = admin && peersListenPort != null && fixedPeerPort == null && !offline && canEditSettings
 
     val invalidTransport: Boolean
         get() = disableTcp == true && disableUtp == true
+
+    // The server cancels pending preloads for these changes but keeps open readers.
+    internal fun resetsStreams(previous: ServerSettings): Boolean {
+        return this != previous.copy(
+            preloadCache = preloadCache,
+            adaptivePreload = adaptivePreload,
+            smartStart = smartStart,
+            trackTimecode = trackTimecode,
+            mergeAllM3u = mergeAllM3u,
+            activeFilesOnly = activeFilesOnly,
+            enableRutorSearch = enableRutorSearch,
+            rutorAutoUpdate = rutorAutoUpdate,
+            enableTorznabSearch = enableTorznabSearch,
+        )
+    }
+
+    // These are upper bounds. The file length and piece layout can reduce both.
+    internal fun videoPreload(memoryLimitMiB: Int? = memoryMiB): VideoPreload? {
+        val percent = preloadCache ?: return null
+        val capacity = if (useDisk == false && memoryLimitMiB != null) {
+            minOf(cacheSize, memoryLimitMiB * MIB)
+        } else {
+            cacheSize
+        }
+        val target = capacity * percent / 100
+        val external = if (adaptivePreload == true || smartStart == true) {
+            minOf(target, 8 * MIB)
+        } else {
+            target
+        }
+        return VideoPreload(target, external)
+    }
 }
+
+internal data class VideoPreload(val internalBytes: Long, val externalBytes: Long)
 
 internal const val MIB = 1024L * 1024
 

@@ -51,6 +51,8 @@
     <string name="stop_torrent">Stop torrent</string>
     <string name="reset_history">Clear progress</string>
     <string name="history_reset">Progress cleared</string>
+    <string name="history_reset_local">Progress cleared on this device only. You have read-only access to the library.</string>
+    <string name="history_reset_failed">Progress cleared on this device. Could not clear it on the server.</string>
     <string name="watched">Watched</string>
     <string name="cancel">Cancel</string>
     <string name="metadata">Fetching torrent metadata…</string>
@@ -91,6 +93,11 @@
     <string name="access_denied">Access denied. Check server permissions.</string>
     <string name="not_found">Torrent not found on the server</string>
     <string name="unavailable">Server temporarily unavailable</string>
+    <string name="server_cache_full">The server has no room left for the cache. Stop an unused torrent or reduce the cache per torrent.</string>
+    <string name="server_readers_full">All server streams are in use. Close an extra player or try again later.</string>
+    <string name="torrent_readers_full">All streams for this torrent are in use. Close an extra player or choose another torrent.</string>
+    <string name="server_active_full">The server has reached its active torrent limit. Stop an unused torrent and try again.</string>
+    <string name="server_metadata_full">The server has no room left for torrent metadata. Stop an unused torrent and try again.</string>
     <string name="no_handler">No compatible app installed</string>
     <string name="retry">Retry</string>
     <string name="refresh">Refresh</string>

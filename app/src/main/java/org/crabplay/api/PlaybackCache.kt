@@ -23,6 +23,27 @@ private fun JsonObject.number(name: String): Long? =
 private fun JsonObject.count(name: String): Int? =
     number(name)?.takeIf { it <= Int.MAX_VALUE }?.toInt()
 
+internal data class ServerLoad(
+    val cacheBytes: Long,
+    val disk: Boolean,
+    val reservedBytes: Long?,
+    val memoryMiB: Int?,
+    val readers: Int?,
+    val maxReaders: Int?,
+)
+
+internal fun JsonObject.serverLoad(): ServerLoad? {
+    val cache = number("cache_bytes") ?: return null
+    return ServerLoad(
+        cacheBytes = cache,
+        disk = get("use_disk")?.takeUnless { it.isJsonNull }?.asBoolean == true,
+        reservedBytes = number("reserved_bytes"),
+        memoryMiB = count("memory_mib")?.takeIf { it > 0 },
+        readers = count("active_readers"),
+        maxReaders = count("max_readers")?.takeIf { it > 0 },
+    )
+}
+
 internal fun JsonObject.playbackCache(hash: String, id: Int): PlaybackCache {
     require(get("Hash")?.asString.equals(hash, ignoreCase = true))
     val torrent = getAsJsonObject("Torrent")

@@ -3,8 +3,8 @@
     <string name="advanced_clear_cache">Удалять кэш после остановки раздачи</string>
     <string name="advanced_ahead" formatted="false">Чтение вперёд, % от кэша</string>
     <string name="advanced_ahead_error">Укажите целое число от 5 до 100.</string>
-    <string name="advanced_responsive">Отдавать блоки плееру до проверки</string>
-    <string name="advanced_responsive_hint">Видео может запуститься быстрее. Повреждённые блоки могут попасть в плеер до проверки всей части.</string>
+    <string name="advanced_responsive">Быстрое чтение</string>
+    <string name="advanced_responsive_hint">Сразу отдавать блоки плееру до проверки всей части. Повреждённые данные могут вызвать искажения.</string>
     <string name="advanced_merge_m3u">Объединять файлы в один плейлист M3U</string>
     <string name="advanced_active_only">В WebDAV показывать только активные раздачи</string>
     <string name="advanced_timeout">Таймаут раздачи, с</string>
