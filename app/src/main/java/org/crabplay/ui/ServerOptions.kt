@@ -250,23 +250,23 @@ private fun PlaybackOptions(
 }
 
 @Composable
-private fun PreloadHint(limits: VideoPreload) {
+internal fun cacheSizeLabel(bytes: Long): String {
     val format = remember { NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 } }
-    @Composable
-    fun size(bytes: Long): String {
-        val amount = bytes.toDouble() / MIB
-        val value = if (amount < 0.01) "< " + format.format(0.01) else format.format(amount)
-        return stringResource(R.string.option_cache_mib, value)
-    }
+    val amount = bytes.toDouble() / MIB
+    val value = if (amount < 0.01) "< " + format.format(0.01) else format.format(amount)
+    return stringResource(R.string.option_cache_mib, value)
+}
 
+@Composable
+private fun PreloadHint(limits: VideoPreload) {
     val hint = when {
         limits.internalBytes == 0L -> stringResource(R.string.options_preload_off)
         limits.externalBytes < limits.internalBytes -> stringResource(
             R.string.options_preload_players,
-            size(limits.internalBytes),
-            size(limits.externalBytes),
+            cacheSizeLabel(limits.internalBytes),
+            cacheSizeLabel(limits.externalBytes),
         )
-        else -> stringResource(R.string.options_preload_limit, size(limits.internalBytes))
+        else -> stringResource(R.string.options_preload_limit, cacheSizeLabel(limits.internalBytes))
     }
     Caption(hint)
 }

@@ -677,10 +677,8 @@ fun Modifier.focusableRow(
         label = "focusableRowFill",
     )
     this
-        .onFocusChanged {
-            val now = it.isFocused
-            if (focused != now) onFocusChange(now)
-        }
+        // A quick D-pad move can enter and leave a row before it recomposes.
+        .onFocusChanged { onFocusChange(it.isFocused) }
         .clip(shape)
         .background(animatedFill, shape)
         .drawFocusRing(focused = focused, shape = shape, role = role, border = border)

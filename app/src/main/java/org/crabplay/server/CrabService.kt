@@ -41,6 +41,20 @@ sealed interface ServerState {
     data object Failed : ServerState
 }
 
+internal enum class ServerLifetime { Stop, Once, Recover }
+
+internal fun serverLifetime(
+    installed: Boolean,
+    remote: String?,
+    recoveryEnabled: Boolean,
+    restoring: Boolean,
+): ServerLifetime = when {
+    !installed || !remote.isNullOrEmpty() -> ServerLifetime.Stop
+    recoveryEnabled -> ServerLifetime.Recover
+    restoring -> ServerLifetime.Stop
+    else -> ServerLifetime.Once
+}
+
 class CrabService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var networkWatch: Job? = null
@@ -48,11 +62,30 @@ class CrabService : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == STOP) {
+        val config = getSharedPreferences("preferences", MODE_PRIVATE)
+        val lifetime = serverLifetime(
+            installed = config.getBoolean("installed", true),
+            remote = config.getString("remote", null),
+            recoveryEnabled = config.getBoolean(RECOVER_SERVER, false),
+            restoring = intent == null,
+        )
+        val refresh = intent?.action == UPDATE_RECOVERY
+        if (
+            intent?.action == STOP ||
+            lifetime == ServerLifetime.Stop ||
+            (refresh && status.value !is ServerState.Running)
+        ) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
 
+        val mode = if (lifetime == ServerLifetime.Recover) START_STICKY else START_NOT_STICKY
+        // A new start result updates Android's restart policy. Keep the running
+        // server, its open streams and LAN registration intact.
+        if (refresh) return mode
+
+        // Android restores the service directly, without calling start(context).
+        if (intent == null) status.value = ServerState.Starting
         networkWatch?.cancel()
         network.value = LanState.Off
         if (intent?.action == RESTART) StreamProvider.forgetLocalStream()
@@ -60,7 +93,6 @@ class CrabService : Service() {
         scope.launch {
             try {
                 val (kit, port) = withContext(worker) {
-                    val config = getSharedPreferences("preferences", MODE_PRIVATE)
                     check(config.getBoolean("installed", true))
                     val kit = serverKit()
                     if (intent?.action == RESTART) kit.stop()
@@ -79,7 +111,7 @@ class CrabService : Service() {
                 startupFailed(error)
             }
         }
-        return START_NOT_STICKY
+        return mode
     }
 
     private fun watchNetwork(kit: ServerKit, port: Int, local: String) {
@@ -238,10 +270,12 @@ class CrabService : Service() {
     }
 
     companion object {
+        internal const val RECOVER_SERVER = "recoverServer"
         private const val TAG = "CrabService"
         private const val CHANNEL = "crabserver"
         private const val NOTIFICATION = 1
         private const val RESTART = "org.crabplay.RESTART"
+        private const val UPDATE_RECOVERY = "org.crabplay.UPDATE_RECOVERY"
         private const val STOP = "org.crabplay.STOP"
         private val worker = Dispatchers.IO.limitedParallelism(1)
         // Accessed only on worker. A restart of the same version must reuse its JNI class loader.
@@ -260,6 +294,17 @@ class CrabService : Service() {
 
         internal fun shareLan(enabled: Boolean) {
             sharing.value = enabled
+        }
+
+        internal fun refreshRecovery(context: Context): Boolean {
+            if (state.value !is ServerState.Running) return true
+            val intent = Intent(context, CrabService::class.java).setAction(UPDATE_RECOVERY)
+            return try {
+                context.startService(intent) != null
+            } catch (error: RuntimeException) {
+                Log.w(TAG, "Could not apply recovery preference to the running server", error)
+                false
+            }
         }
 
         fun start(context: Context, restart: Boolean = false) {

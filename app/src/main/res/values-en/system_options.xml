@@ -1,12 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="system_battery">Background activity</string>
+    <string name="system_recover_server">Auto-restart the built-in server</string>
+    <string name="system_recovery_hint">If Android closes CrabPlay to free memory, it will try to restart the server. After a force stop, open CrabPlay manually.</string>
+    <string name="system_recovery_next_start">Saved. This setting will take effect the next time the server starts.</string>
+    <string name="system_disk_hint">The %1$s cache uses less RAM on disk but writes more data to storage.</string>
+    <string name="system_cache_to_disk">Move the cache to disk? This may interrupt playback on connected devices.</string>
+    <string name="system_cache_to_ram">Move the cache back to RAM? This may interrupt playback on connected devices.</string>
     <string name="system_saver_on">Battery Saver is on.</string>
-    <string name="system_saver_off">Battery Saver is off.</string>
-    <string name="system_exempt">CrabPlay is exempt from battery optimization. You can change this in Android settings.</string>
-    <string name="system_optimized">Android can limit background activity. If streams from the built-in server stop while using another player, you can request an exemption. This may increase battery use.</string>
-    <string name="system_request">Request an exemption</string>
-    <string name="system_manage_battery">Battery settings</string>
+    <string name="system_exempt">CrabPlay is already exempt from battery optimization.</string>
+    <string name="system_optimized">An exemption may increase battery use.</string>
+    <string name="system_request">Request a battery exemption</string>
+    <string name="system_manage_battery">Battery optimization</string>
+    <string name="system_app_details">CrabPlay settings in Android</string>
+    <string name="system_restricted">Android restricts background activity for CrabPlay.</string>
+    <string name="system_device_rules">Exclude CrabPlay from automatic memory cleanup, if available.</string>
     <string name="system_defaults">Open by default</string>
     <string name="system_defaults_hint">To have Android ask which app should open links and files again, clear the defaults for CrabPlay in system settings.</string>
     <string name="system_open_defaults">Open default settings</string>

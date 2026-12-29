@@ -123,6 +123,8 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         private set
     var startOnBoot by mutableStateOf(prefs.getBoolean("startOnBoot", false))
         private set
+    var recoverServer by mutableStateOf(prefs.getBoolean(CrabService.RECOVER_SERVER, false))
+        private set
     var theme by mutableStateOf(prefs.getString("theme", "dark") ?: "dark")
         private set
     var focusColor by mutableStateOf(prefs.getString("focusColor", FocusAccent.White.id) ?: FocusAccent.White.id)
@@ -373,6 +375,15 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         prefs.edit { putBoolean("startOnBoot", value) }
     }
 
+    fun changeRecovery(enabled: Boolean) {
+        if (!localInstalled || remote.isNotEmpty() || connecting) return
+        recoverServer = enabled
+        prefs.edit { putBoolean(CrabService.RECOVER_SERVER, enabled) }
+        if (!CrabService.refreshRecovery(getApplication())) {
+            message = R.string.system_recovery_next_start
+        }
+    }
+
     private fun localOperation(block: suspend () -> Unit) {
         if (busy || connecting) return
         busy = true
@@ -523,6 +534,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             remove("webdav")
             remove("ffprobe")
             remove("startOnBoot")
+            remove(CrabService.RECOVER_SERVER)
         }
         serverModule = null
         preferredPort = 0
@@ -532,6 +544,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         webDav = false
         ffprobe = false
         startOnBoot = false
+        recoverServer = false
         localAuth = false
         if (remote.isEmpty()) disconnect(R.string.server_removed)
     }

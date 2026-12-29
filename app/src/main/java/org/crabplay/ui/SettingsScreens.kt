@@ -482,6 +482,21 @@ private fun WidePreferences(
     val inputModeManager = LocalInputModeManager.current
     val keyboardNav = isTv || inputModeManager.inputMode == InputMode.Keyboard
     val detailFocus = remember { FocusRequester() }
+    var enterSection by remember { mutableStateOf<SettingsSection?>(null) }
+
+    fun openSection(target: SettingsSection, focusDetails: Boolean) {
+        if (section != target) onSelectSection(target)
+        if (focusDetails) enterSection = target
+    }
+
+    // A fast Right press can arrive before the newly selected form replaces the old one.
+    LaunchedEffect(section, enterSection) {
+        if (enterSection == section) {
+            detailFocus.tryFocus()
+            enterSection = null
+        }
+    }
+
     val initialFocus = LocalPageInitialFocus.current
     val ready = model.api != null && model.connectionError == 0
     val serverStatusDot = when {
@@ -519,8 +534,8 @@ private fun WidePreferences(
                         .then(if (active && initialFocus != null) Modifier.focusRequester(initialFocus) else Modifier)
                         .onPreviewKeyEvent { event ->
                             if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight) {
-                                if (section != item) onSelectSection(item)
-                                detailFocus.tryFocus()
+                                openSection(item, focusDetails = true)
+                                true
                             } else {
                                 false
                             }
@@ -528,10 +543,7 @@ private fun WidePreferences(
                     onFocused = {
                         if (keyboardNav && section != item) onSelectSection(item)
                     },
-                    onClick = {
-                        if (section != item) onSelectSection(item)
-                        if (keyboardNav) detailFocus.tryFocus()
-                    },
+                    onClick = { openSection(item, keyboardNav) },
                     trailing = {
                         when (item) {
                             SettingsSection.ServerAndTools -> {
@@ -575,8 +587,8 @@ private fun WidePreferences(
                     .then(if (systemActive && initialFocus != null) Modifier.focusRequester(initialFocus) else Modifier)
                     .onPreviewKeyEvent { event ->
                         if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight) {
-                            if (section != SettingsSection.System) onSelectSection(SettingsSection.System)
-                            detailFocus.tryFocus()
+                            openSection(SettingsSection.System, focusDetails = true)
+                            true
                         } else {
                             false
                         }
@@ -584,10 +596,7 @@ private fun WidePreferences(
                 onFocused = {
                     if (keyboardNav && section != SettingsSection.System) onSelectSection(SettingsSection.System)
                 },
-                onClick = {
-                    if (section != SettingsSection.System) onSelectSection(SettingsSection.System)
-                    if (keyboardNav) detailFocus.tryFocus()
-                },
+                onClick = { openSection(SettingsSection.System, keyboardNav) },
             )
         }
         VerticalDivider(
@@ -612,11 +621,7 @@ private fun WidePreferences(
                         SettingsSection.Diagnostics -> DiagnosticsContent(model)
                         SettingsSection.Updates -> UpdatesContent { LocalComponents(model, it) }
                         SettingsSection.System -> {
-                            SurfaceGroup(padding = 4.dp) {
-                                NotificationRow { model.message = R.string.no_handler }
-                                GroupDivider(inset = 12.dp)
-                                AndroidOptions(model)
-                            }
+                            SystemPreferences(model)
                             SectionHeader(R.string.about)
                             AboutAndExitCard(model, onExit)
                         }
@@ -836,15 +841,21 @@ private fun PhonePreferences(
             )
         }
 
-        SectionHeader(R.string.android_system)
-        SurfaceGroup(padding = 4.dp) {
-            NotificationRow { model.message = R.string.no_handler }
-            GroupDivider(inset = 12.dp)
-            AndroidOptions(model)
-        }
+        SystemPreferences(model)
 
         SectionHeader(R.string.about)
         AboutAndExitCard(model, onExit)
+    }
+}
+
+@Composable
+private fun SystemPreferences(model: LibraryModel) {
+    BackgroundOptions(model)
+    SectionHeader(R.string.android_system)
+    SurfaceGroup(padding = 4.dp) {
+        NotificationRow { model.message = R.string.no_handler }
+        GroupDivider(inset = 12.dp)
+        AndroidOptions(model)
     }
 }
 

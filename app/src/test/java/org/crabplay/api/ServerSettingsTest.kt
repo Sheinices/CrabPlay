@@ -187,6 +187,34 @@ class ServerSettingsTest {
     }
 
     @Test
+    fun diskCacheSwitchOnlyChangesStorageAndChecksTheSavedValue() = runBlocking {
+        MockWebServer().use { server ->
+            val api = CrabApi(server.url("/").toString())
+            var settings = gson.fromJson(adminFields(true), ServerSettings::class.java)
+            for (disk in listOf(true, false)) {
+                val next = settings.copy(useDisk = disk)
+                assertTrue(next.resetsStreams(settings))
+                server.enqueue(MockResponse())
+                server.enqueue(MockResponse().setBody(gson.toJson(next)))
+                server.enqueue(MockResponse().setBody("""{"version":"0.4.6","admin":true}"""))
+                settings = api.saveAndReadSettings(settings, next)
+                val request = server.takeRequest()
+                assertEquals("/settings", request.path)
+                assertEquals(
+                    JsonParser.parseString("""{"action":"set","sets":{"UseDisk":$disk}}"""),
+                    JsonParser.parseString(request.body.readUtf8()),
+                )
+                assertEquals("/settings", server.takeRequest().path)
+                assertEquals("/version", server.takeRequest().path)
+                assertEquals(disk, settings.useDisk)
+                assertEquals(64 * MIB, settings.cacheSize)
+                assertEquals(50, settings.preloadCache)
+                assertEquals(true, settings.smartStart)
+            }
+        }
+    }
+
+    @Test
     fun saveRequiresConfirmationOfOnlyTheFieldsChangedByThisClient() = runBlocking {
         MockWebServer().use { server ->
             val api = CrabApi(server.url("/").toString())
